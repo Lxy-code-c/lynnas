@@ -9,6 +9,7 @@ import { registerFileRoutes } from './src/routes/files.js';
 import { registerSystemRoutes } from './src/routes/system.js';
 import { registerSettingsRoutes } from './src/routes/settings.js';
 import { purgeExpiredTrash } from './src/files.js';
+import { sweepSessions } from './src/auth.js';
 
 const db = openDb();
 
@@ -56,6 +57,13 @@ function seedVolume() {
 seedVolume();
 // 启动时按保留天数清理过期回收站条目（默认 30 天，TRASH_RETENTION_DAYS=0 关闭）
 purgeExpiredTrash(config.trashDir, config.trashRetentionDays).catch(() => {});
+setInterval(() => {
+  try {
+    sweepSessions(db);
+  } catch {
+    /* 忽略清理失败 */
+  }
+}, 60 * 60 * 1000).unref();
 
 const ctx = {
   db,

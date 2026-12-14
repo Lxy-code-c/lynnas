@@ -1,5 +1,5 @@
 import { HttpError, readJson, sendJson } from '../http.js';
-import { clearSession, currentUser, issueSession, requireUser } from '../auth.js';
+import { clearSession, currentUser, issueSession, requireUser, sweepSessions } from '../auth.js';
 import { hashPassword, rateLimit, verifyPassword } from '../security.js';
 import { email as emailRule, password as passwordRule, text } from '../validate.js';
 import { publicUser } from '../db.js';
@@ -12,7 +12,13 @@ export function registerAuthRoutes(router) {
     const body = await readJson(req);
     const email = emailRule(body.email);
     const password = String(body.password || '');
-    const key = `login:${req.socket.remoteAddress}:${email}`;
+    const ip = req.socket.remoteAddress || 'unknown';
+    // 第一道：同一 IP 整体限流，防止换邮箱刷接口；第二道：同一 IP + 邮箱
+    const ipLimit = rateLimit(`login-ip:${ip}`, { limit: 40, windowMs: 10 * 60 * 1000 });
+    if (!ipLimit.allowed) {
+      throw new HttpError(429, 'TOO_MANY_ATTEMPTS', `尝试太频繁，请 ${ipLimit.retryAfter} 秒后再试`);
+    }
+    const key = `login:${ip}:${email}`;
     const limit = rateLimit(key, { limit: 8, windowMs: 10 * 60 * 1000 });
     if (!limit.allowed) {
       throw new HttpError(429, 'TOO_MANY_ATTEMPTS', `尝试太频繁，请 ${limit.retryAfter} 秒后再试`);
@@ -26,6 +32,7 @@ export function registerAuthRoutes(router) {
     if (!verifyPassword(password, row.password_hash)) {
       throw new HttpError(401, 'BAD_CREDENTIALS', '账号或密码不正确');
     }
+    sweepSessions(ctx.db);
     issueSession(req, res, ctx, row.id);
     sendJson(res, 200, { user: publicUser(row) });
   });

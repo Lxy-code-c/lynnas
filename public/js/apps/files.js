@@ -24,6 +24,7 @@ export default function renderFiles(body, ctx) {
     alive: true,
     history: ['/'],
     cursor: 0,
+    sort: { key: 'name', dir: 1 },
   };
 
   body.innerHTML = `
@@ -248,10 +249,27 @@ export default function renderFiles(body, ctx) {
     });
   }
 
+  function sortedItems(list) {
+    const { key, dir } = state.sort;
+    return [...list].sort((a, b) => {
+      if (a.kind !== b.kind) return a.kind === 'folder' ? -1 : 1;
+      let diff = 0;
+      if (key === 'size') diff = (a.size || 0) - (b.size || 0);
+      else if (key === 'time') diff = String(a.mtime).localeCompare(String(b.mtime));
+      else diff = a.name.localeCompare(b.name, 'zh-Hans-CN');
+      return diff * dir;
+    });
+  }
+
+  function sortArrow(key) {
+    if (state.sort.key !== key) return '';
+    return `<span class="sort-arrow">${state.sort.dir === 1 ? '↑' : '↓'}</span>`;
+  }
+
   function visibleItems() {
     const keyword = searchInput.value.trim().toLowerCase();
-    if (!keyword) return state.items;
-    return state.items.filter((item) => item.name.toLowerCase().includes(keyword));
+    const base = keyword ? state.items.filter((item) => item.name.toLowerCase().includes(keyword)) : state.items;
+    return sortedItems(base);
   }
 
   function render(list) {
@@ -288,15 +306,26 @@ export default function renderFiles(body, ctx) {
         <thead>
           <tr>
             <th class="col-check"><input type="checkbox" data-check-all aria-label="全选" /></th>
-            <th>文件名</th>
-            <th class="col-size">大小</th>
-            <th class="col-time">修改时间</th>
+            <th><button type="button" class="th-sort" data-sort="name">文件名${sortArrow('name')}</button></th>
+            <th class="col-size"><button type="button" class="th-sort" data-sort="size">大小${sortArrow('size')}</button></th>
+            <th class="col-time"><button type="button" class="th-sort" data-sort="time">修改时间${sortArrow('time')}</button></th>
             <th class="col-more"></th>
           </tr>
         </thead>
         <tbody>${rows}</tbody>
       </table>`;
     bindRows();
+    content.querySelectorAll('[data-sort]').forEach((button) => {
+      button.addEventListener('click', () => {
+        const key = button.dataset.sort;
+        state.sort = { key, dir: state.sort.key === key ? -state.sort.dir : 1 };
+        render(visibleItems());
+      });
+    });
+    // 重新排序/刷新后保留原来勾选的项
+    content.querySelectorAll('input[data-check]').forEach((box) => {
+      box.checked = state.selected.has(box.dataset.check);
+    });
     const checkAll = content.querySelector('[data-check-all]');
     checkAll.addEventListener('change', () => {
       state.selected.clear();
@@ -346,7 +375,7 @@ export default function renderFiles(body, ctx) {
       }
       content.innerHTML = `
         <div class="trash-head">
-          <span>共 ${data.items.length} 项</span>
+          <span>共 ${data.items.length} 项${data.retentionDays ? ` · ${data.retentionDays} 天后自动清理` : ' · 不自动清理'}</span>
           <button type="button" class="btn btn-ghost is-danger" data-empty-trash>${icon('trash', 14)}清空回收站</button>
         </div>
         <table class="file-table">

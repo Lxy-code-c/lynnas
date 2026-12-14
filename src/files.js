@@ -81,29 +81,35 @@ export async function listDir(root, relPath = '/') {
     throw new HttpError(404, 'NOT_FOUND', '目录不存在');
   }
   if (!info.isDirectory()) throw new HttpError(400, 'NOT_A_DIR', '这不是文件夹');
-  const entries = await readdir(abs, { withFileTypes: true });
+  const entries = (await readdir(abs, { withFileTypes: true })).filter((entry) => !entry.name.startsWith('.'));
   const items = [];
-  for (const entry of entries) {
-    if (entry.name.startsWith('.')) continue;
-    let st;
-    try {
-      st = await lstat(join(abs, entry.name));
-    } catch {
-      continue;
+  // 大目录里逐个 await 会串行几百次系统调用，这里按 16 路并发补齐
+  let cursor = 0;
+  const collect = async () => {
+    while (cursor < entries.length) {
+      const entry = entries[cursor];
+      cursor += 1;
+      let st;
+      try {
+        st = await lstat(join(abs, entry.name));
+      } catch {
+        continue;
+      }
+      if (st.isSymbolicLink()) continue;
+      const kind = st.isDirectory() ? 'folder' : 'file';
+      const path = `${relPath.replace(/\/$/, '')}/${entry.name}`;
+      items.push({
+        name: entry.name,
+        path,
+        kind,
+        size: kind === 'file' ? st.size : 0,
+        mtime: st.mtime.toISOString(),
+        ext: kind === 'file' ? extname(entry.name).toLowerCase() : '',
+        mime: kind === 'file' ? mimeOf(entry.name) : 'inode/directory',
+      });
     }
-    if (st.isSymbolicLink()) continue;
-    const kind = st.isDirectory() ? 'folder' : 'file';
-    const path = `${relPath.replace(/\/$/, '')}/${entry.name}`;
-    items.push({
-      name: entry.name,
-      path,
-      kind,
-      size: kind === 'file' ? st.size : 0,
-      mtime: st.mtime.toISOString(),
-      ext: kind === 'file' ? extname(entry.name).toLowerCase() : '',
-      mime: kind === 'file' ? mimeOf(entry.name) : 'inode/directory',
-    });
-  }
+  };
+  await Promise.all(Array.from({ length: Math.min(16, entries.length) }, collect));
   items.sort((a, b) => {
     if (a.kind !== b.kind) return a.kind === 'folder' ? -1 : 1;
     return a.name.localeCompare(b.name, 'zh-Hans-CN');

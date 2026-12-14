@@ -2543,3 +2543,25 @@ html[data-theme='light'] .stat-cluster {
     gap: 2px;
   }
 }
+
+/* 表头排序 */
+.th-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.th-sort:hover {
+  color: var(--accent);
+}
+
+.sort-arrow {
+  font-size: 11px;
+  opacity: 0.75;
+}

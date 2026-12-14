@@ -35,6 +35,11 @@ export function requireAdmin(req, ctx) {
   return user;
 }
 
+/** 清掉过期会话，避免 sessions 表越积越多。 */
+export function sweepSessions(db) {
+  db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(new Date().toISOString());
+}
+
 export function issueSession(req, res, ctx, userId) {
   const token = createToken();
   const days = ctx.sessionDays || 7;

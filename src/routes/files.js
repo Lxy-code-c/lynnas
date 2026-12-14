@@ -17,6 +17,7 @@ import {
   safePath,
 } from '../files.js';
 import { text } from '../validate.js';
+import { invalidate } from '../cache.js';
 
 function encodeFilename(name) {
   return encodeURIComponent(name).replace(/['()]/g, escape);
@@ -35,6 +36,7 @@ export function registerFileRoutes(router) {
     const path = String(body.path || '/');
     const name = text(body.name, 'name', { min: 1, max: 120 });
     const created = await ensureDir(ctx.config.volumeDir, path, name);
+    invalidate('fs:');
     sendJson(res, 201, { path: created });
   });
 
@@ -43,7 +45,9 @@ export function registerFileRoutes(router) {
     const body = await readJson(req);
     const path = text(body.path, 'path', { min: 1, max: 500 });
     const name = text(body.name, 'name', { min: 1, max: 120 });
-    sendJson(res, 200, { path: await renameNode(ctx.config.volumeDir, path, name) });
+    const renamed = await renameNode(ctx.config.volumeDir, path, name);
+    invalidate('fs:');
+    sendJson(res, 200, { path: renamed });
   });
 
   router.delete('/api/files', async (req, res, ctx) => {
@@ -54,9 +58,12 @@ export function registerFileRoutes(router) {
       const abs = safePath(ctx.config.volumeDir, path);
       if (abs === ctx.config.volumeDir) throw new HttpError(400, 'BAD_TARGET', '不能删除存储根目录');
       await rm(abs, { recursive: true, force: false });
+      invalidate('fs:');
       return sendJson(res, 200, { ok: true, permanent: true });
     }
-    sendJson(res, 200, await moveToTrash(ctx.config.volumeDir, ctx.config.trashDir, path));
+    const moved = await moveToTrash(ctx.config.volumeDir, ctx.config.trashDir, path);
+    invalidate('fs:');
+    sendJson(res, 200, moved);
   });
 
   router.get('/api/trash', async (req, res, ctx) => {
@@ -72,13 +79,16 @@ export function registerFileRoutes(router) {
     requireUser(req, ctx);
     const body = await readJson(req);
     const id = text(body.id, 'id', { min: 1, max: 60 });
-    sendJson(res, 200, { path: await restoreFromTrash(ctx.config.volumeDir, ctx.config.trashDir, id) });
+    const restored = await restoreFromTrash(ctx.config.volumeDir, ctx.config.trashDir, id);
+    invalidate('fs:');
+    sendJson(res, 200, { path: restored });
   });
 
   router.delete('/api/trash', async (req, res, ctx) => {
     requireUser(req, ctx);
     const id = req.query.get('id') || '';
     await purgeTrash(ctx.config.trashDir, id || null);
+    invalidate('fs:');
     sendJson(res, 200, { ok: true });
   });
 
@@ -91,6 +101,7 @@ export function registerFileRoutes(router) {
       throw new HttpError(413, 'FILE_TOO_LARGE', `单文件上限 ${Math.round(ctx.config.maxUploadBytes / 1024 / 1024)} MB`);
     }
     const saved = await receiveUpload(ctx.config.volumeDir, dir, name, req, ctx.config.maxUploadBytes);
+    invalidate('fs:');
     sendJson(res, 201, saved);
   });
 

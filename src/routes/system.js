@@ -2,6 +2,7 @@ import { sendJson } from '../http.js';
 import { requireUser } from '../auth.js';
 import { systemOverview } from '../system.js';
 import { dirUsage, recentFiles, scanPhotos } from '../files.js';
+import { cached } from '../cache.js';
 
 export function registerSystemRoutes(router) {
   router.get('/api/system/overview', async (req, res, ctx) => {
@@ -14,8 +15,10 @@ export function registerSystemRoutes(router) {
     requireUser(req, ctx);
     const settings = ctx.settings();
     const overview = systemOverview({ volumeDir: ctx.config.volumeDir, deviceName: settings.device_name });
-    const usage = await dirUsage(ctx.config.volumeDir);
-    const photos = await scanPhotos(ctx.config.volumeDir, 240);
+    const volume = ctx.config.volumeDir;
+    // 整卷扫描较重，缓存 20 秒；文件变更时由 files 路由主动失效
+    const usage = await cached(`fs:usage:${volume}`, 20_000, () => dirUsage(volume));
+    const photos = await cached(`fs:photos:${volume}`, 20_000, () => scanPhotos(volume, 240));
     sendJson(res, 200, {
       volume: {
         ...overview.volume,
@@ -34,11 +37,13 @@ export function registerSystemRoutes(router) {
 
   router.get('/api/system/activity', async (req, res, ctx) => {
     requireUser(req, ctx);
-    sendJson(res, 200, { recent: await recentFiles(ctx.config.volumeDir, 8) });
+    const volume = ctx.config.volumeDir;
+    sendJson(res, 200, { recent: await cached(`fs:recent:${volume}`, 8_000, () => recentFiles(volume, 8)) });
   });
 
   router.get('/api/media/photos', async (req, res, ctx) => {
     requireUser(req, ctx);
-    sendJson(res, 200, { photos: await scanPhotos(ctx.config.volumeDir, 240) });
+    const volume = ctx.config.volumeDir;
+    sendJson(res, 200, { photos: await cached(`fs:photos:${volume}`, 20_000, () => scanPhotos(volume, 240)) });
   });
 }

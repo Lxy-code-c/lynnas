@@ -81,14 +81,34 @@ export function sendJson(res, status, payload) {
   res.end(body);
 }
 
+// 文件系统错误 → 合适的 HTTP 状态，别一律 500
+const FS_ERRORS = {
+  ENOENT: [404, 'NOT_FOUND', '文件或目录不存在'],
+  EACCES: [403, 'FORBIDDEN', '没有权限操作这个文件'],
+  EPERM: [403, 'FORBIDDEN', '没有权限操作这个文件'],
+  ENOTDIR: [400, 'NOT_A_DIR', '路径中有文件不是文件夹'],
+  EISDIR: [400, 'IS_DIR', '这是一文件夹'],
+  ENOTEMPTY: [409, 'NOT_EMPTY', '文件夹里还有内容'],
+  EEXIST: [409, 'ALREADY_EXISTS', '同名的文件或文件夹已存在'],
+  ENOSPC: [507, 'NO_SPACE', '存储空间不足'],
+  EMFILE: [503, 'TOO_MANY_FILES', '打开的文件太多，请稍后再试'],
+  ENAMETOOLONG: [422, 'NAME_TOO_LONG', '文件名太长'],
+};
+
 export function sendError(res, err) {
-  const isHttp = err instanceof HttpError;
-  const status = isHttp ? err.status : 500;
+  let isHttp = err instanceof HttpError;
+  let status = isHttp ? err.status : 500;
+  let code = isHttp ? err.code : 'INTERNAL_ERROR';
+  let message = isHttp ? err.message : '服务器开小差了，请稍后再试';
+  if (!isHttp && err && FS_ERRORS[err.code]) {
+    [status, code, message] = FS_ERRORS[err.code];
+    isHttp = true;
+  }
   if (!isHttp) console.error('[error]', err);
   sendJson(res, status, {
     error: {
-      code: isHttp ? err.code : 'INTERNAL_ERROR',
-      message: isHttp ? err.message : '服务器开小差了，请稍后再试',
+      code,
+      message,
       ...(isHttp && err.fields ? { fields: err.fields } : {}),
     },
   });

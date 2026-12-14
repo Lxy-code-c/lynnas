@@ -29,7 +29,7 @@ const dataDir = resolve(root, env.DATA_DIR || 'data');
 export const config = {
   root,
   appName: env.APP_NAME || 'LynNAS',
-  version: '2.0.0',
+  version: '2.1.0',
   port: Number(env.PORT || 3200),
   host: env.HOST || '127.0.0.1',
   dataDir,

@@ -122,6 +122,9 @@ try {
   r = await call('POST', '/api/files/folder', JSON.stringify({ path: '/', name: '冒烟目录' }), { 'content-type': 'application/json' });
   check('新建文件夹', r.status === 201 && r.json.path === '/冒烟目录', String(r.status));
 
+  r = await call('POST', '/api/files/folder', JSON.stringify({ path: '/不存在的父目录', name: '子目录' }), { 'content-type': 'application/json' });
+  check('父目录不存在返回 404', r.status === 404, String(r.status));
+
   r = await call('POST', '/api/files/folder', JSON.stringify({ path: '/', name: '冒烟目录' }), { 'content-type': 'application/json' });
   check('同名文件夹 409', r.status === 409, String(r.status));
 
