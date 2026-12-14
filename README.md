@@ -1,0 +1,133 @@
+# LynNAS · 网页版家庭 NAS 系统
+
+![CI](https://github.com/Lxy-code-c/lynnas/actions/workflows/ci.yml/badge.svg)
+
+照飞牛 fnOS 的形态做的 NAS 桌面：左侧竖向启动栏、桌面左侧两列应用图标、右上角实时资源状态簇、彩色流体壁纸；文件管理是「我的文件 + 目录树 + 回收站」侧栏加勾选表格，系统设置是左分类导航 + 右侧卡片。六个应用跑在同一个页面里，数据全部来自真实文件系统和 `/proc`，没有一条假数据。
+
+- 技术栈：Node.js ≥ 22（`node:http` + `node:sqlite`）+ 原生 ES Modules + 手写 CSS/SVG，**不装任何 npm 包**，没有构建步骤。
+- 启动：`bash run.sh`，默认 `http://127.0.0.1:3200`。
+- 演示账号：`admin@nas.local / Nas@12345`（首次建库时写入，可用环境变量覆盖）。
+
+## 能做的事
+
+| 应用 | 真实能力 |
+| --- | --- |
+| 桌面 | 左侧启动栏（6 应用 + 通知铃 + 主题切换 + 头像菜单）、两列桌面图标、右上角 CPU/内存/存储/上下行实时状态（4 秒轮询）、彩色流体壁纸；窗口可拖拽/最大化，手机端自动切成顶栏 + 底部 Dock |
+| 概览 | CPU / 内存 / 存储环形图（3 秒轮询）、上下行速率、系统信息（主机名、内核、架构、Node 版本、时区）、最近改动文件，点条目直接跳到文件管理对应目录 |
+| 文件管理 | 侧栏「我的文件 + 目录树 + 回收站 + 容量条」；后退/前进/刷新 + 面包屑；搜索当前目录；勾选后批量下载/删除；表格与右键菜单（下载、预览、复制路径、重命名、移入回收站）；新建文件夹、上传（拖拽或点选，真实进度）；同名自动编号 `xxx (1)`；图片灯箱预览左右翻页；服务端支持 Range 断点续传 |
+| 回收站 | 删除默认移入回收站（保留原路径与删除时间），可单个还原、彻底删除或清空；还原时自动避让重名；`DELETE /api/files?permanent=1` 可跳过回收站直接删；超过 `TRASH_RETENTION_DAYS`（默认 30 天）的条目在启动和打开回收站时自动清理，设 0 关闭 |
+| 相册 | 递归扫描数据卷里的图片（最多 240 张），缩略图网格 + 全屏灯箱，键盘 ← → 切换 |
+| 存储管理 | 数据卷容量与占用（来自 `statfs`）、文件/文件夹计数、照片数；列出真实物理磁盘（`/proc/mounts` + `statfs`），系统盘单独标注 |
+| 资源监控 | CPU 总体 + 每核占用、内存明细（含缓存/缓冲、Swap）、负载 1/5/15 分钟、运行时长、网络累计收发，2 秒刷新并画 sparkline |
+| 系统设置 | 左侧分类导航：设备信息（设备名、卷名、说明）、存储空间、外观主题（浅色/深色/跟随系统）、账号与安全（改密后踢掉其他会话）、关于本机；右侧卡片式排版 |
+
+系统级细节：登录限流（10 分钟 8 次失败即拒绝）、会话 cookie `HttpOnly + SameSite=Lax`、静态资源路径穿越防护、上传大小限制（默认 1024 MB）、文件名清洗、CSP 与 `X-Frame-Options: DENY`、所有文件操作锁在数据卷目录内（拒绝 `../` 与符号链接逃逸）。
+
+静态资源做了两层优化：文本类资源（html/css/js/json/svg/txt，>1KB）按 `Accept-Encoding` 走 gzip；所有静态文件带 `ETag`，命中 `If-None-Match` 直接回 304，弱网和反复刷新都省流量。
+
+## 快速开始
+
+```bash
+cd flynas
+bash run.sh              # 只监听 127.0.0.1:3200
+bash run.sh lan          # HOST=0.0.0.0，局域网内其他设备可访问
+```
+
+首次启动会自动建库、建管理员、创建数据卷与回收站目录，并放入四个种子文件夹（照片 / 文档 / 影视 / 备份）和三张演示照片。
+
+想改端口、账号、上传上限：`cp .env.example .env` 后编辑。全部配置项：
+
+| 变量 | 默认 | 说明 |
+| --- | --- | --- |
+| `PORT` | 3200 | 监听端口 |
+| `HOST` | 127.0.0.1 | 局域网访问改 `0.0.0.0` |
+| `DATA_DIR` | `data` | 数据库、数据卷、回收站的根目录 |
+| `DB_PATH` | `data/nas.db` | SQLite 文件位置 |
+| `VOLUME_DIR` | `data/volume` | 文件实际存放目录 |
+| `TRASH_DIR` | `data/trash` | 回收站目录，备份时要一起备 |
+| `TRASH_RETENTION_DAYS` | 30 | 回收站保留天数，0 表示不自动清理 |
+| `MAX_UPLOAD_MB` | 1024 | 单文件上传上限 |
+| `SESSION_DAYS` | 7 | 会话有效期 |
+| `ADMIN_EMAIL` / `ADMIN_PASSWORD` / `ADMIN_NAME` | `admin@nas.local` / `Nas@12345` / 林晓 | 仅首次建库时生效 |
+| `DEVICE_NAME` | LynNAS 家庭存储 | 首屏设备名默认值 |
+
+## 目录结构
+
+```
+flynas/
+├── server.js              入口：建库、种子数据、启动、优雅关闭
+├── src/
+│   ├── http.js            路由、静态服务（gzip + ETag）、CSP、HttpError、sendJson
+│   ├── security.js        scrypt 密码哈希、会话 token、登录限流
+│   ├── auth.js            会话校验中间件
+│   ├── validate.js        参数校验
+│   ├── config.js          环境变量与路径
+│   ├── db.js              users / sessions / settings 三张表
+│   ├── system.js          /proc 采样：CPU、内存、网络、磁盘、负载
+│   ├── files.js           沙箱路径、列目录、重命名、删除、回收站、流式上传
+│   └── routes/            auth / files / system / settings
+├── public/
+│   ├── index.html         登录 + 桌面两个根节点
+│   ├── css/tokens.css     亮/暗色变量
+│   ├── css/app.css        桌面外壳、窗口、各应用样式
+│   └── js/                api / ui / desktop / app + apps/*.js
+├── scripts/smoke.mjs      接口冒烟（临时库 + 随机端口，34 项）
+├── deploy/                真机部署：install.sh（一键装）、backup.sh、update.sh、uninstall.sh、nginx.conf
+├── docs/deploy.md         局域网、systemd、Nginx、备份、真机说明
+├── docs/install-debian.md 装到真机的完整步骤（Debian 12 一条命令）
+└── docs/screenshots/      验收截图
+```
+
+## 接口一览
+
+```
+POST /api/auth/login        { email, password }
+POST /api/auth/logout
+GET  /api/auth/me
+PATCH /api/auth/profile     { name }
+POST /api/auth/password     { current, next }
+
+GET  /api/files?path=/                  列目录（含面包屑）
+POST /api/files/folder                  { path, name }
+PATCH /api/files/rename                 { path, name }
+DELETE /api/files?path=                 移入回收站（&permanent=1 直接删除）
+POST /api/files/upload?path=&name=      流式上传（同名自动编号）
+GET  /api/files/raw?path=&download=1    读取文件，支持 Range
+
+GET  /api/trash                         回收站列表
+POST /api/trash/restore                 { id }
+DELETE /api/trash?id=                   彻底删除一项；不带 id 即清空
+
+GET  /api/system/overview                CPU/内存/网络/负载/运行时长
+GET  /api/system/storage                 数据卷 + 物理磁盘
+GET  /api/system/activity                最近改动
+GET  /api/media/photos                   相册扫描
+GET  /api/settings                       设备名与卷信息
+PATCH /api/settings                      仅管理员
+```
+
+## 自测
+
+```bash
+bash scripts/smoke.sh                     # 34 项接口冒烟，全绿
+python3 <全栈网页工坊>/scripts/audit.py .  # 静态体检：0 error
+```
+
+冒烟覆盖：未登录拦截、错误密码、限流前置、登录态、总览字段、存储容量、相册扫描、建夹/重名 409、上传/同名改名/回读一致、Range 206、路径穿越拒绝、重命名、改设备名、最近改动、改密校验、删除→回收站、还原、永久删除、清空、gzip、ETag 304、CSP 与反嵌套头、退出登录。
+
+## 装到真机
+
+```bash
+tar -xzf lynnas-2.0.0.tar.gz -C /tmp/lynnas && cd /tmp/lynnas
+sudo bash deploy/install.sh
+```
+
+脚本会装 Node 22、建 `lynnas` 用户、把程序放 `/opt/lynnas`、数据放 `/var/lib/lynnas`、写好 systemd 开机自启，跑完直接输出访问地址。详见 `docs/install-debian.md`（含 HTTPS、Samba、备份、离线装 Node、排错）。
+
+## 和真 fnOS 的距离（重要）
+
+- **形态一样，底层不是一回事。** 页面上看到的是 fnOS 的壳（启动栏、桌面图标、状态簇、表格化文件管理、左导航设置），底层是 Node 单进程 + SQLite + 本地目录，不是 Debian 内核加自研存储层。真 fnOS 的 btrfs 存储池、RAID、快照、SMB/NFS、Docker 应用中心都要内核和原生依赖，这一套做不了，也没假装做。
+- **这是网页版 NAS 系统，不是可安装的 ISO / 可引导操作系统。** 想要「开机即 NAS」，按 `docs/deploy.md` 的「装到真机」一节，用 Debian 12 装好再把服务挂成开机自启，体验与这里一致。
+- **没有做的事**：SMB/NFS/SFTP 协议服务（手机、电视、播放器直接挂载）、RAID/存储池与 SMART 健康、Docker 应用中心、影视刮削与转码、用户组与多用户隔离、快照与版本历史、缩略图预生成与视频转码。回收站已做，含到期自动清理（`TRASH_RETENTION_DAYS`）。
+- **单进程 SQLite**：适合家庭与小队内使用。要多实例/公网高并发，得换 Postgres + 对象存储。
+- 资源监控读的是运行这台服务的机器的 `/proc`，存储容量来自 `statfs`，都不是写死的数字；换机器数字就跟着变。

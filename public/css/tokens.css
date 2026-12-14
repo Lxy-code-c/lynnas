@@ -1,0 +1,131 @@
+/* 设计变量：亮色 / 暗色。 */
+:root {
+  --accent: #12b76a;
+  --accent-strong: #0b9c58;
+  --accent-soft: rgba(18, 183, 106, 0.12);
+  --accent-line: rgba(18, 183, 106, 0.35);
+
+  --bg: #eef2f7;
+  --surface: #ffffff;
+  --surface-2: #f7f9fc;
+  --surface-3: #eff3f9;
+  --glass: rgba(255, 255, 255, 0.72);
+  --border: #e3e8ef;
+  --border-strong: #cfd8e3;
+
+  --text: #101828;
+  --text-2: #566076;
+  --text-3: #8a94a6;
+
+  --danger: #e5484d;
+  --danger-soft: rgba(229, 72, 77, 0.1);
+  --warning: #f79009;
+  --info: #2e90fa;
+
+  --shadow-sm: 0 1px 2px rgba(16, 24, 40, 0.05);
+  --shadow-md: 0 12px 32px rgba(16, 24, 40, 0.1);
+  --shadow-lg: 0 32px 80px rgba(16, 24, 40, 0.2);
+
+  --radius-sm: 8px;
+  --radius: 12px;
+  --radius-lg: 18px;
+
+  --topbar-h: 54px;
+  --dock-h: 66px;
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+}
+
+html[data-theme='dark'] {
+  --accent: #2ed58a;
+  --accent-strong: #24c07a;
+  --accent-soft: rgba(46, 213, 138, 0.14);
+  --accent-line: rgba(46, 213, 138, 0.35);
+
+  --bg: #070d17;
+  --surface: #111a28;
+  --surface-2: #16202f;
+  --surface-3: #1c2839;
+  --glass: rgba(17, 26, 40, 0.72);
+  --border: #223044;
+  --border-strong: #2f4056;
+
+  --text: #e8eef8;
+  --text-2: #a3b0c4;
+  --text-3: #75849a;
+
+  --danger: #ff6369;
+  --danger-soft: rgba(255, 99, 105, 0.14);
+  --info: #63a9ff;
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-md: 0 16px 40px rgba(0, 0, 0, 0.45);
+  --shadow-lg: 0 40px 90px rgba(0, 0, 0, 0.6);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  font-family: var(--font);
+  font-size: 14px;
+  color: var(--text);
+  background: var(--bg);
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+h1,
+h2,
+h3,
+h4,
+p {
+  margin: 0;
+}
+
+svg {
+  display: block;
+}
+
+.no-scroll {
+  overflow: hidden;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 999px;
+  border: 3px solid transparent;
+  background-clip: content-box;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
