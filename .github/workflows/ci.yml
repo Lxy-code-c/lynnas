@@ -1,0 +1,28 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - name: 接口冒烟（临时库 + 随机端口）
+        run: bash scripts/smoke.sh
+      - name: 语法检查
+        run: |
+          for f in server.js src/*.js src/routes/*.js public/js/*.js public/js/apps/*.js scripts/smoke.mjs; do
+            node --check "$f"
+          done
+          for f in deploy/*.sh scripts/*.sh run.sh; do
+            bash -n "$f"
+          done
