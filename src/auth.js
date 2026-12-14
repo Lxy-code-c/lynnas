@@ -1,5 +1,5 @@
 import { HttpError } from './http.js';
-import { createToken } from './security.js';
+import { createToken, sha256 } from './security.js';
 import { publicUser } from './db.js';
 
 export const SESSION_COOKIE = 'lynnas_sid';
@@ -7,16 +7,17 @@ export const SESSION_COOKIE = 'lynnas_sid';
 export function currentUser(req, { db }) {
   const token = req.cookies[SESSION_COOKIE];
   if (!token) return null;
+  // 库里只存 token 的 sha256，即使数据库泄露也拿不到可用的会话 token
   const row = db
     .prepare(
       `SELECT s.expires_at, u.id, u.email, u.name, u.role, u.created_at
        FROM sessions s JOIN users u ON u.id = s.user_id
        WHERE s.token = ?`
     )
-    .get(token);
+    .get(sha256(token));
   if (!row) return null;
   if (new Date(row.expires_at).getTime() <= Date.now()) {
-    db.prepare('DELETE FROM sessions WHERE token = ?').run(token);
+    db.prepare('DELETE FROM sessions WHERE token = ?').run(sha256(token));
     return null;
   }
   return publicUser(row);
@@ -40,7 +41,7 @@ export function issueSession(req, res, ctx, userId) {
   const expires = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
   ctx.db
     .prepare('INSERT INTO sessions (token, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)')
-    .run(token, userId, expires.toISOString(), new Date().toISOString());
+    .run(sha256(token), userId, expires.toISOString(), new Date().toISOString());
   const secure = (req.headers['x-forwarded-proto'] || '').includes('https') ? '; Secure' : '';
   res.setHeader(
     'Set-Cookie',
@@ -51,7 +52,7 @@ export function issueSession(req, res, ctx, userId) {
 
 export function clearSession(req, res, ctx) {
   const token = req.cookies[SESSION_COOKIE];
-  if (token) ctx.db.prepare('DELETE FROM sessions WHERE token = ?').run(token);
+  if (token) ctx.db.prepare('DELETE FROM sessions WHERE token = ?').run(sha256(token));
   res.setHeader('Set-Cookie', `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`);
 }
 

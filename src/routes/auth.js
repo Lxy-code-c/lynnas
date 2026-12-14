@@ -1,9 +1,11 @@
 import { HttpError, readJson, sendJson } from '../http.js';
 import { clearSession, currentUser, issueSession, requireUser } from '../auth.js';
-import { rateLimit, verifyPassword } from '../security.js';
+import { hashPassword, rateLimit, verifyPassword } from '../security.js';
 import { email as emailRule, password as passwordRule, text } from '../validate.js';
-import { hashPassword } from '../security.js';
 import { publicUser } from '../db.js';
+
+// 固定假哈希：登录时账号不存在也走一次 scrypt，拉平响应时间
+const DUMMY_HASH = hashPassword('lynnas-dummy-password');
 
 export function registerAuthRoutes(router) {
   router.post('/api/auth/login', async (req, res, ctx) => {
@@ -16,7 +18,12 @@ export function registerAuthRoutes(router) {
       throw new HttpError(429, 'TOO_MANY_ATTEMPTS', `尝试太频繁，请 ${limit.retryAfter} 秒后再试`);
     }
     const row = ctx.db.prepare('SELECT * FROM users WHERE email = ?').get(email);
-    if (!row || !verifyPassword(password, row.password_hash)) {
+    // 账号不存在也跑一次 scrypt，避免用响应时间探测邮箱是否注册
+    if (!row) {
+      verifyPassword(password, DUMMY_HASH);
+      throw new HttpError(401, 'BAD_CREDENTIALS', '账号或密码不正确');
+    }
+    if (!verifyPassword(password, row.password_hash)) {
       throw new HttpError(401, 'BAD_CREDENTIALS', '账号或密码不正确');
     }
     issueSession(req, res, ctx, row.id);
@@ -30,7 +37,8 @@ export function registerAuthRoutes(router) {
 
   router.get('/api/auth/me', async (req, res, ctx) => {
     const user = currentUser(req, ctx);
-    sendJson(res, 200, { user, device: ctx.settings?.() || null });
+    // 设备信息只给已登录用户，未登录不泄露设备名
+    sendJson(res, 200, { user, device: user ? ctx.settings?.() || null : null });
   });
 
   router.patch('/api/auth/profile', async (req, res, ctx) => {

@@ -20,16 +20,16 @@ sudo reboot
 
 ## 2. 上传安装包
 
-在你自己电脑上（安装包 `lynnas-2.0.0.tar.gz` 与本手册同目录）：
+在你自己电脑上（安装包 `lynnas-2.0.1.tar.gz` 与本手册同目录）：
 
 ```bash
-scp lynnas-2.0.0.tar.gz 用户名@NAS的IP:/tmp/
+scp lynnas-2.0.1.tar.gz 用户名@NAS的IP:/tmp/
 ```
 
 到 NAS 上解压：
 
 ```bash
-mkdir -p /tmp/lynnas && tar -xzf /tmp/lynnas-2.0.0.tar.gz -C /tmp/lynnas
+mkdir -p /tmp/lynnas && tar -xzf /tmp/lynnas-2.0.1.tar.gz -C /tmp/lynnas
 cd /tmp/lynnas
 ls    # 应该看到 server.js、deploy/、src/、public/
 ```

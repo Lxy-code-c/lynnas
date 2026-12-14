@@ -118,7 +118,7 @@ python3 <全栈网页工坊>/scripts/audit.py .  # 静态体检：0 error
 ## 装到真机
 
 ```bash
-tar -xzf lynnas-2.0.0.tar.gz -C /tmp/lynnas && cd /tmp/lynnas
+tar -xzf lynnas-2.0.1.tar.gz -C /tmp/lynnas && cd /tmp/lynnas
 sudo bash deploy/install.sh
 ```
 
