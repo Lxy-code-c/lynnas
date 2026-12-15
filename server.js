@@ -17,6 +17,7 @@ const db = openDb();
 function seedVolume() {
   const volume = config.volumeDir;
   mkdirSync(config.trashDir, { recursive: true });
+  mkdirSync(config.snapshotsDir, { recursive: true });
   const folders = ['照片', '文档', '影视', '备份'];
   for (const folder of folders) mkdirSync(join(volume, folder), { recursive: true });
 

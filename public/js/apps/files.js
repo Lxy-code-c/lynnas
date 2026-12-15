@@ -36,6 +36,7 @@ export default function renderFiles(body, ctx) {
         </button>
         <div class="side-tree" data-tree></div>
         <p class="side-title side-title-gap">其他</p>
+        <button type="button" class="side-item" data-snapshots>${icon('clock', 15)}<span>快照</span></button>
         <button type="button" class="side-item" data-trash>${icon('trash', 15)}<span>回收站</span></button>
         <div class="side-usage" data-usage>
           <p class="side-title">存储空间</p>
@@ -44,7 +45,12 @@ export default function renderFiles(body, ctx) {
         </div>
       </aside>
       <div class="files-main">
-        <div class="files-toolbar">
+        <div class="files-mobile-nav">
+        <button type="button" class="is-active" data-mnav="browse">我的文件</button>
+        <button type="button" data-mnav="snap">快照</button>
+        <button type="button" data-mnav="trash">回收站</button>
+      </div>
+      <div class="files-toolbar">
           <button type="button" class="icon-btn" data-back title="后退">${icon('chevronLeft', 16)}</button>
           <button type="button" class="icon-btn" data-forward title="前进">${icon('chevronRight', 16)}</button>
           <button type="button" class="icon-btn" data-refresh title="刷新">${icon('refresh', 16)}</button>
@@ -123,6 +129,11 @@ export default function renderFiles(body, ctx) {
       button.classList.toggle('is-active', state.mode === 'browse' && button.dataset.jump === state.path);
     });
     $('[data-trash]').classList.toggle('is-active', state.mode === 'trash');
+    $('[data-snapshots]').classList.toggle('is-active', state.mode === 'snap');
+    body.querySelector('.files-app').classList.toggle('is-special', state.mode !== 'browse');
+    body.querySelectorAll('[data-mnav]').forEach((button) => {
+      button.classList.toggle('is-active', button.dataset.mnav === state.mode || (state.mode === 'browse' && button.dataset.mnav === 'browse'));
+    });
   }
 
   function pushHistory(path) {
@@ -134,6 +145,10 @@ export default function renderFiles(body, ctx) {
   function paintCrumb() {
     if (state.mode === 'trash') {
       $('[data-crumb]').innerHTML = `<button type="button" class="crumb-current">${icon('trash', 13)}回收站</button>`;
+      return;
+    }
+    if (state.mode === 'snap') {
+      $('[data-crumb]').innerHTML = `<button type="button" class="crumb-current">${icon('clock', 13)}快照</button>`;
       return;
     }
     const parts = state.path.split('/').filter(Boolean);
@@ -179,6 +194,7 @@ export default function renderFiles(body, ctx) {
     menu.innerHTML = `
       ${item.kind === 'file' ? `<button type="button" data-act="download">${icon('download', 15)}下载</button>` : ''}
       ${item.kind === 'file' && kindOf(item.ext) === 'image' ? `<button type="button" data-act="preview">${icon('eye', 15)}预览</button>` : ''}
+      <button type="button" data-act="snapshot">${icon('clock', 15)}创建快照</button>
       <button type="button" data-act="share">${icon('lock', 15)}复制路径</button>
       <button type="button" data-act="rename">${icon('edit', 15)}重命名</button>
       <button type="button" data-act="delete" class="is-danger">${icon('trash', 15)}移入回收站</button>`;
@@ -207,6 +223,7 @@ export default function renderFiles(body, ctx) {
           toast(item.path);
         }
       }
+      if (action === 'snapshot') snapshot(item);
       if (action === 'rename') rename(item);
       if (action === 'delete') remove(item);
     });
@@ -356,6 +373,90 @@ export default function renderFiles(body, ctx) {
       content.innerHTML = `<div class="empty"><strong>打不开这个文件夹</strong><p>${esc(error.message)}</p></div>`;
     } finally {
       state.loading = false;
+    }
+  }
+
+  async function snapshot(item) {
+    try {
+      toast('正在创建快照…');
+      await api.post('/api/snapshots', { path: item.path, label: '' });
+      toast('快照已创建，可在左侧「快照」里还原');
+    } catch (error) {
+      toast(error.message, 'error');
+    }
+  }
+
+  async function loadSnapshots() {
+    state.mode = 'snap';
+    clearSelection();
+    markSide();
+    paintCrumb();
+    content.innerHTML = '<div class="empty"><p>读取快照…</p></div>';
+    try {
+      const data = await api.get('/api/snapshots');
+      if (!state.alive) return;
+      if (!data.items.length) {
+        content.innerHTML =
+          '<div class="drop-hint">' +
+          icon('clock', 22) +
+          '<div style="margin-top:8px">还没有快照。在文件上点右键，选「创建快照」即可</div></div>';
+        return;
+      }
+      content.innerHTML = `
+        <div class="trash-head">
+          <span>共 ${data.items.length} 个快照 · 同盘硬链接，几乎不占额外空间</span>
+        </div>
+        <table class="file-table">
+          <thead><tr><th>名称</th><th>原位置</th><th class="col-time">创建时间</th><th class="col-actions">操作</th></tr></thead>
+          <tbody>
+            ${data.items
+              .map(
+                (item) => `
+              <tr>
+                <td><div class="cell-name">${item.kind === 'folder' ? `<span class="glyph glyph-folder" style="--glyph-size:26px">${icon('folder', 14)}</span>` : fileGlyph('', 26)}<span>${esc(item.name)}</span></div></td>
+                <td class="col-path">${esc(item.original)}</td>
+                <td class="col-time">${formatDate(item.createdAt)}</td>
+                <td class="col-actions">
+                  <button type="button" class="link-btn" data-snap-restore="${esc(item.id)}">还原副本</button>
+                  <button type="button" class="link-btn is-danger" data-snap-delete="${esc(item.id)}">删除</button>
+                </td>
+              </tr>`
+              )
+              .join('')}
+          </tbody>
+        </table>`;
+      content.querySelectorAll('[data-snap-restore]').forEach((button) => {
+        button.addEventListener('click', async () => {
+          try {
+            const res = await api.post('/api/snapshots/restore', { id: button.dataset.snapRestore });
+            toast(`已还原到 ${res.path}`);
+            loadSnapshots();
+            paintSide();
+          } catch (error) {
+            toast(error.message, 'error');
+          }
+        });
+      });
+      content.querySelectorAll('[data-snap-delete]').forEach((button) => {
+        button.addEventListener('click', () => {
+          confirmDialog({
+            title: '删除这个快照？',
+            message: '只删除快照副本，原文件不受影响。',
+            confirmText: '删除',
+            onConfirm: async () => {
+              try {
+                await api.del(`/api/snapshots?id=${encodeURIComponent(button.dataset.snapDelete)}`);
+                toast('快照已删除');
+                loadSnapshots();
+              } catch (error) {
+                toast(error.message, 'error');
+              }
+            },
+          });
+        });
+      });
+    } catch (error) {
+      content.innerHTML = `<div class="empty"><strong>快照读取失败</strong><p>${esc(error.message)}</p></div>`;
     }
   }
 
@@ -627,6 +728,14 @@ export default function renderFiles(body, ctx) {
   $('[data-refresh]').addEventListener('click', () => (state.mode === 'trash' ? loadTrash() : load(state.path)));
   $('[data-new-folder]').addEventListener('click', newFolder);
   $('[data-upload]').addEventListener('click', () => fileInput.click());
+  body.querySelectorAll('[data-mnav]').forEach((button) => {
+    button.addEventListener('click', () => {
+      if (button.dataset.mnav === 'browse') load('/');
+      if (button.dataset.mnav === 'snap') loadSnapshots();
+      if (button.dataset.mnav === 'trash') loadTrash();
+    });
+  });
+  $('[data-snapshots]').addEventListener('click', loadSnapshots);
   $('[data-trash]').addEventListener('click', loadTrash);
   fileInput.addEventListener('change', () => {
     uploadFiles(fileInput.files);

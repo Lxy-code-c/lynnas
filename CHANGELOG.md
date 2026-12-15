@@ -1,3 +1,16 @@
+## 2.2.0 — 2026-12-15
+
+### 新增
+- **应用级快照**：`src/snapshots.js` 用 `cp -al` 硬链接克隆（跨盘自动退化为完整复制），同盘秒级完成、几乎不占空间；接口 `GET/POST/DELETE /api/snapshots`、`POST /api/snapshots/restore`，还原到「原名（快照还原 时间）」新目录，不覆盖原件。
+- 文件管理侧栏新增「快照」入口，右键菜单新增「创建快照」，快照列表支持还原副本与删除。
+- `GET /api/system/hardware`：读取 `/proc/mdstat` 展示软 RAID 阵列状态，探测 Samba / NFS 安装与运行状态，并识别 btrfs 版本。
+- 存储页新增「磁盘阵列（软 RAID）」与「共享协议」两张卡片。
+- 部署脚本 `deploy/share.sh`（status / samba / nfs）与 `deploy/raid.sh`（status / create / stop），带 root 与破坏性操作确认。
+- 配置项 `SNAPSHOTS_DIR`（默认 `DATA_DIR/snapshots`）。
+
+### 测试
+- 冒烟 43 项全部通过（新增快照创建 / 列表 / 还原 / 删除 5 项断言）。
+
 # 更新记录
 
 ## 2.1.0 — 2026-12-14

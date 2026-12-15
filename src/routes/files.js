@@ -18,6 +18,7 @@ import {
 } from '../files.js';
 import { text } from '../validate.js';
 import { invalidate } from '../cache.js';
+import { createSnapshot, deleteSnapshot, listSnapshots, restoreSnapshot } from '../snapshots.js';
 
 function encodeFilename(name) {
   return encodeURIComponent(name).replace(/['()]/g, escape);
@@ -89,6 +90,37 @@ export function registerFileRoutes(router) {
     const id = req.query.get('id') || '';
     await purgeTrash(ctx.config.trashDir, id || null);
     invalidate('fs:');
+    sendJson(res, 200, { ok: true });
+  });
+
+  router.get('/api/snapshots', async (req, res, ctx) => {
+    requireUser(req, ctx);
+    const items = await listSnapshots(ctx.config.snapshotsDir);
+    sendJson(res, 200, { items, count: items.length });
+  });
+
+  router.post('/api/snapshots', async (req, res, ctx) => {
+    requireUser(req, ctx);
+    const body = await readJson(req);
+    const path = text(body.path, 'path', { min: 1, max: 500 });
+    const label = String(body.label || '').slice(0, 40);
+    sendJson(res, 201, await createSnapshot(ctx.config.volumeDir, ctx.config.snapshotsDir, path, label));
+  });
+
+  router.post('/api/snapshots/restore', async (req, res, ctx) => {
+    requireUser(req, ctx);
+    const body = await readJson(req);
+    const id = text(body.id, 'id', { min: 1, max: 60 });
+    const restored = await restoreSnapshot(ctx.config.volumeDir, ctx.config.snapshotsDir, id);
+    invalidate('fs:');
+    sendJson(res, 200, { path: restored });
+  });
+
+  router.delete('/api/snapshots', async (req, res, ctx) => {
+    requireUser(req, ctx);
+    const id = req.query.get('id') || '';
+    if (!id) throw new HttpError(422, 'BAD_ID', '缺少快照编号');
+    await deleteSnapshot(ctx.config.snapshotsDir, id);
     sendJson(res, 200, { ok: true });
   });
 

@@ -2565,3 +2565,62 @@ html[data-theme='light'] .stat-cluster {
   font-size: 11px;
   opacity: 0.75;
 }
+
+/* —— 快照 / 阵列 / 共享 的补充样式 —— */
+.card-hint {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 10px 2px 0;
+  color: var(--text-soft);
+  font-size: 12.5px;
+}
+.cmd {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--surface-sunken, rgba(127, 127, 127, 0.12));
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.tag.is-ok {
+  color: #14805e;
+  background: rgba(24, 160, 110, 0.12);
+}
+.tag.is-warn {
+  color: #a8681b;
+  background: rgba(214, 141, 43, 0.14);
+}
+
+/* 手机端文件页分段导航（桌面隐藏） */
+.files-mobile-nav {
+  display: none;
+}
+@media (max-width: 860px) {
+  .files-mobile-nav {
+    display: flex;
+    gap: 6px;
+    padding: 8px 10px 0;
+    background: var(--surface);
+  }
+  .files-mobile-nav button {
+    flex: 1;
+    padding: 7px 6px;
+    border-radius: 9px;
+    border: 1px solid var(--line);
+    background: transparent;
+    color: var(--text-soft);
+    font-size: 12.5px;
+  }
+  .files-mobile-nav button.is-active {
+    color: #fff;
+    background: var(--accent, #12b76a);
+    border-color: transparent;
+  }
+}
+.files-app.is-special .files-toolbar [data-new-folder],
+.files-app.is-special .files-toolbar [data-upload],
+.files-app.is-special .files-toolbar .files-search {
+  display: none;
+}

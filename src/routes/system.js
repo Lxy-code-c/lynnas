@@ -1,5 +1,6 @@
 import { sendJson } from '../http.js';
 import { requireUser } from '../auth.js';
+import { hardwareOverview } from '../hardware.js';
 import { systemOverview } from '../system.js';
 import { dirUsage, recentFiles, scanPhotos } from '../files.js';
 import { cached } from '../cache.js';
@@ -33,6 +34,11 @@ export function registerSystemRoutes(router) {
       totalCapacity: overview.volume.total,
       physicalTotal: overview.disks.reduce((sum, d) => sum + d.total, 0),
     });
+  });
+
+  router.get('/api/system/hardware', async (req, res, ctx) => {
+    requireUser(req, ctx);
+    sendJson(res, 200, await hardwareOverview());
   });
 
   router.get('/api/system/activity', async (req, res, ctx) => {

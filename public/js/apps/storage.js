@@ -15,6 +15,10 @@ export default function renderStorage(body) {
       <div class="card app-pad" style="margin-bottom:14px" data-volume></div>
       <div class="section-title"><h4>物理磁盘</h4><span data-disk-note></span></div>
       <div data-disks></div>
+      <div class="section-title"><h4>磁盘阵列（软 RAID）</h4><span>只读状态</span></div>
+      <div data-raid></div>
+      <div class="section-title"><h4>共享协议</h4><span>SMB / NFS 由系统层提供</span></div>
+      <div data-shares></div>
     </div>`;
 
   const $ = (selector) => body.querySelector(selector);
@@ -80,7 +84,53 @@ export default function renderStorage(body) {
     }
   }
 
+  async function paintHardware() {
+    try {
+      const data = await api.get('/api/system/hardware');
+      if (!alive) return;
+      const { raid, shares, filesystem } = data;
+      const arrays = raid.arrays || [];
+      const raidRows = arrays
+        .map(
+          (array) => `
+        <div class="disk-card">
+          <div class="disk-head">
+            <span class="disk-icon">${icon('disk', 17)}</span>
+            <div><h5>${esc(array.name)} · ${esc(array.level)}</h5><small>${array.devices} 块成员盘：${esc(array.members.join(' '))}</small></div>
+            <span class="tag ${array.degraded ? 'is-warn' : ''}">${array.degraded ? '降级' : esc(array.status)}</span>
+          </div>
+        </div>`
+        )
+        .join('');
+      const raidHint = raid.supported
+        ? arrays.length
+          ? ''
+          : `<div class="empty" style="padding:18px"><p>内核支持软 RAID，但还没有阵列。可在服务器上执行 <code class="cmd">sudo bash deploy/raid.sh create raid1 /dev/sdb /dev/sdc</code> 建阵列。</p></div>`
+        : `<div class="empty" style="padding:18px"><strong>${esc(raid.note)}</strong><p>真实阵列由 <code class="cmd">mdadm</code> 在内核层创建，网页只读取 <code class="cmd">/proc/mdstat</code> 做展示。脚本已备：<code class="cmd">deploy/raid.sh status</code>。</p></div>`;
+      $('[data-raid]').innerHTML =
+        raidRows +
+        raidHint +
+        (filesystem ? `<p class="card-hint">${icon('shield', 13)} 数据卷文件系统：${esc(filesystem)}（btrfs 可在系统层开启子卷快照）</p>` : '');
+
+      const shareCard = (title, proto, info, hint) => `
+        <div class="disk-card">
+          <div class="disk-head">
+            <span class="disk-icon">${icon('network', 17)}</span>
+            <div><h5>${title}</h5><small>${hint}</small></div>
+            <span class="tag ${info.active ? 'is-ok' : ''}">${info.active ? '运行中' : info.installed ? '已安装未启动' : '未安装'}</span>
+          </div>
+        </div>`;
+      $('[data-shares]').innerHTML = `
+        ${shareCard('SMB / Samba（Windows 映射网络驱动器）', 'samba', shares.samba, 'sudo bash deploy/share.sh samba')}
+        ${shareCard('NFS（Linux / macOS 原生挂载）', 'nfs', shares.nfs, 'sudo bash deploy/share.sh nfs')}
+        <p class="card-hint">${icon('alert', 13)} 网页层不实现协议本身；脚本会装好服务、导出数据卷并给出连接地址。</p>`;
+    } catch (error) {
+      $('[data-raid]').innerHTML = `<div class="empty"><p>${esc(error.message)}</p></div>`;
+    }
+  }
+
   paint();
+  paintHardware();
 
   return () => {
     alive = false;

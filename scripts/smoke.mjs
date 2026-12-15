@@ -164,6 +164,25 @@ try {
   r = await call('POST', '/api/auth/password', JSON.stringify({ currentPassword: 'wrong', newPassword: 'NewPass@123' }), { 'content-type': 'application/json' });
   check('旧密码错误时改密失败', r.status === 422, String(r.status));
 
+  r = await call('POST', '/api/snapshots', JSON.stringify({ path: '/冒烟目录', label: '冒烟快照' }), { 'content-type': 'application/json' });
+  const snapId = r.json?.id;
+  check('创建快照', r.status === 201 && r.json.original === '/冒烟目录' && Boolean(snapId), String(r.status));
+
+  r = await call('GET', '/api/snapshots');
+  check('快照列表有记录', r.status === 200 && r.json.items.some((i) => i.id === snapId));
+
+  r = await call('POST', '/api/snapshots/restore', JSON.stringify({ id: snapId }), { 'content-type': 'application/json' });
+  const restored = r.json?.path || '';
+  check('快照还原到新目录', r.status === 200 && restored.includes('快照还原'), restored);
+
+  r = await call('GET', `/api/files?path=${encodeURIComponent(restored)}`);
+  check('还原内容完整', r.status === 200 && (r.json.items || []).some((i) => i.name === '改名.txt'), String(r.status));
+
+  r = await call('DELETE', `/api/snapshots?id=${snapId}`);
+  check('删除快照', r.status === 200, String(r.status));
+  r = await call('GET', '/api/snapshots');
+  check('删除后快照列表为空', (r.json.items || []).length === 0);
+
   r = await call('DELETE', `/api/files?path=${encodeURIComponent('/冒烟目录')}`);
   check('删除文件夹', r.status === 200, String(r.status));
 

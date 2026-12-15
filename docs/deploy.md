@@ -156,9 +156,46 @@ DATA_DIR=/mnt/disk2/lynnas
 | 想做的事 | 现状 |
 | --- | --- |
 | 多人分权（每人只能看自己的文件夹） | 未做。当前是单管理员 + 全员可见 |
-| 回收站、快照、历史版本 | 未做。删除是直接删 |
-| RAID / 存储池 / SMART 健康 | 未做。只有只读的磁盘容量展示 |
+| 回收站 / 快照 | 已做。回收站 30 天自动清理；快照是应用级硬链接，不是 btrfs 子卷 |
+| 存储级快照 / 历史版本 | 未做。需要 btrfs 子卷或 snapper，见第九节 |
+| RAID / 存储池 | 内核层用 `deploy/raid.sh` 建 md 阵列；网页只读展示状态，不做在线扩容与重建按钮 |
+| SMART 健康 | 未做。用 `smartctl -a /dev/sdX` |
+| SMB / NFS | 用 `deploy/share.sh` 在系统层装服务并导出数据卷；网页只显示运行状态 |
 | 视频在线播放/转码、影视刮削 | 未做。视频点开是下载 |
-| 手机 App、WebDAV | 未做 |
+| 手机 App、WebDAV、SFTP | 未做 |
 | 单文件 > `MAX_UPLOAD_MB` | 会被拒。想传超大文件先调大，并同步放宽 Nginx `client_max_body_size` |
 | 多实例 / 公网高并发 | 不合适。SQLite 单文件 + 本地磁盘，换 Postgres 与对象存储才行 |
+
+## 九、快照、软 RAID 与 SMB/NFS
+
+### 9.1 应用级快照
+
+文件管理侧栏「快照」，或在任意文件/文件夹右键「创建快照」。实现是 `cp -al` 硬链接克隆，同盘几乎瞬间完成且不额外占空间；数据卷在另一块盘时自动退化为完整复制（慢、占空间）。还原会生成 `原名（快照还原 202612152030）` 新目录，不会覆盖当前文件。快照目录默认 `DATA_DIR/snapshots`，可用 `SNAPSHOTS_DIR` 改。
+
+> 这不是 btrfs 子卷快照。想要存储级快照，把数据卷放在 btrfs 上，用 `btrfs subvolume snapshot` 或 `snapper`；两者可以并存。
+
+### 9.2 软 RAID（mdadm）
+
+```bash
+sudo bash deploy/raid.sh status                          # 看 /proc/mdstat 与已组装阵列
+sudo bash deploy/raid.sh create raid1 /dev/sdb /dev/sdc --yes
+sudo mkfs.btrfs /dev/md0
+sudo mount /dev/md0 /var/lib/lynnas/volume
+sudo mdadm --detail --scan >> /etc/mdadm/mdadm.conf && sudo update-initramfs -u
+```
+
+`create` 会清空成员盘，必须带 `--yes`；成员盘已挂载会被拒绝。网页「存储管理 → 磁盘阵列」只读展示阵列等级、成员盘与降级状态，状态来自内核，不是伪造的。
+
+### 9.3 SMB / NFS
+
+```bash
+sudo bash deploy/share.sh status        # 看服务是否安装/运行
+sudo bash deploy/share.sh samba LynNAS  # 装 Samba，导出数据卷，建 nas 账号（会提示设密码）
+sudo bash deploy/share.sh nfs           # 装 NFS，导出到 192.168.0.0/16 与 10.0.0.0/8
+```
+
+- Windows：资源管理器输入 `\\<NAS的IP>\LynNAS`，账号 `nas`。
+- Linux/macOS：`sudo mount -t nfs <NAS的IP>:/var/lib/lynnas/volume /mnt/lynnas`。
+- 脚本只改自己写入的配置段，改前会备份 `smb.conf` / `exports`。
+
+网页「共享协议」卡片读的是 `systemctl is-active smbd/nfs-server` 与配置文件是否存在；显示「未安装」就说明还没跑上面的脚本。
