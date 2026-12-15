@@ -10,8 +10,17 @@ import { registerSystemRoutes } from './src/routes/system.js';
 import { registerSettingsRoutes } from './src/routes/settings.js';
 import { purgeExpiredTrash } from './src/files.js';
 import { sweepSessions } from './src/auth.js';
+import { verifyPassword } from './src/security.js';
 
 const db = openDb();
+
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '0:0:0:0:0:0:0:1']);
+if (!LOOPBACK_HOSTS.has(config.host) && !config.allowDefaultAdminRemote) {
+  const row = db.prepare('SELECT password_hash FROM users WHERE email = ?').get(config.adminEmail);
+  if (row && verifyPassword(config.adminPassword, row.password_hash)) {
+    throw new Error('仍在使用默认管理员密码，拒绝监听非回环地址。请先设置 ADMIN_PASSWORD 或登录改密；确认风险后可用 ALLOW_DEFAULT_ADMIN_REMOTE=true 强制启动。');
+  }
+}
 
 /** 第一次启动铺一点演示内容，全部是真实文件，不是假数据。 */
 function seedVolume() {

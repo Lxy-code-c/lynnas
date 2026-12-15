@@ -1,6 +1,6 @@
 {
   "name": "flynas",
-  "version": "2.2.0",
+  "version": "2.2.1",
   "private": true,
   "type": "module",
   "description": "LynNAS：类 fnOS 的家庭 NAS 网页系统（零依赖 Node）",

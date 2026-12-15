@@ -29,7 +29,7 @@ fi
 log "安装基础依赖"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-apt-get install -y -qq ca-certificates curl xz-utils tar >/dev/null
+apt-get install -y -qq ca-certificates curl xz-utils tar gnupg >/dev/null
 
 node_ok() {
   command -v node >/dev/null || return 1
@@ -46,8 +46,15 @@ elif [ -n "${NODE_TARBALL:-}" ] && [ -f "$NODE_TARBALL" ]; then
   ln -sf "$NODE_HOME/bin/node" /usr/local/bin/node
   ln -sf "$NODE_HOME/bin/npm" /usr/local/bin/npm
 else
-  log "安装 Node ${NODE_MAJOR}.x（NodeSource 源）"
-  curl -fsSL "https://deb.nodesource.com/setup_${NODE_MAJOR}.x" | bash - >/dev/null
+  # 用签名 APT 源，不把远端 setup 脚本直接管进 root shell。
+  # apt 会校验 Release/Index 与包签名，链路被篡改时安装会失败而不是执行任意脚本。
+  log "安装 Node ${NODE_MAJOR}.x（NodeSource 签名 APT 源）"
+  install -d /usr/share/keyrings
+  curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key \
+    | gpg --dearmor -o /usr/share/keyrings/nodesource.gpg
+  echo "deb [signed-by=/usr/share/keyrings/nodesource.gpg] https://deb.nodesource.com/node_${NODE_MAJOR}.x nodistro main" \
+    > /etc/apt/sources.list.d/nodesource.list
+  apt-get update -qq
   apt-get install -y -qq nodejs >/dev/null
 fi
 node_ok || die "Node ${NODE_MAJOR}+ 安装失败；可离线下载 node-v${NODE_MAJOR}.x-linux-*.tar.xz 后用 NODE_TARBALL=路径 重跑"

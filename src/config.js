@@ -29,7 +29,7 @@ const dataDir = resolve(root, env.DATA_DIR || 'data');
 export const config = {
   root,
   appName: env.APP_NAME || 'LynNAS',
-  version: '2.2.0',
+  version: '2.2.1',
   port: Number(env.PORT || 3200),
   host: env.HOST || '127.0.0.1',
   dataDir,
@@ -44,4 +44,5 @@ export const config = {
   adminPassword: env.ADMIN_PASSWORD || 'Nas@12345',
   adminName: env.ADMIN_NAME || '林晓',
   deviceName: env.DEVICE_NAME || 'LynNAS 家庭存储',
+  allowDefaultAdminRemote: env.ALLOW_DEFAULT_ADMIN_REMOTE === 'true',
 };

@@ -6,9 +6,10 @@ import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync, readFileSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import net from 'node:net';
 
-const root = new URL('..', import.meta.url).pathname;
+const root = fileURLToPath(new URL('..', import.meta.url));
 
 let pass = 0;
 const fails = [];
@@ -35,7 +36,7 @@ const work = mkdtempSync(join(tmpdir(), 'lynnas-smoke-'));
 // 先把演示照片放进卷里，启动后就能测相册
 const port = await freePort();
 const base = `http://127.0.0.1:${port}`;
-const server = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'server.js'], {
+const server = spawn(process.env.SMOKE_NODE || 'node', ['--disable-warning=ExperimentalWarning', 'server.js'], {
   cwd: root,
   env: {
     ...process.env,
@@ -154,6 +155,11 @@ try {
   r = await call('GET', `/api/files/raw?path=${encodeURIComponent('/外链.txt')}`);
   check('读取符号链接被拒', r.status === 403, String(r.status));
   rmSync(join(work, 'volume', '外链.txt'), { force: true });
+
+  symlinkSync('/etc', join(work, 'volume', '外链目录'));
+  r = await call('GET', `/api/files/raw?path=${encodeURIComponent('/外链目录/hostname')}`);
+  check('穿过目录符号链接被拒', r.status === 403, String(r.status));
+  rmSync(join(work, 'volume', '外链目录'), { force: true });
 
   r = await call('PATCH', '/api/settings', JSON.stringify({ deviceName: '客厅 NAS' }), { 'content-type': 'application/json' });
   check('修改设备名', r.status === 200 && r.json.deviceName === '客厅 NAS', String(r.status));

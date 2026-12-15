@@ -1,6 +1,7 @@
-import { createWriteStream } from 'node:fs';
+import { createWriteStream, lstatSync } from 'node:fs';
 import { access, cp, lstat, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { constants as fsConstants } from 'node:fs';
+import { randomBytes } from 'node:crypto';
 import { basename, extname, join, resolve, sep } from 'node:path';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -42,6 +43,19 @@ export function safePath(root, relPath = '') {
   const rootAbs = resolve(root);
   if (target !== rootAbs && !target.startsWith(rootAbs + sep)) {
     throw new HttpError(403, 'FORBIDDEN', '不能访问存储卷之外的路径');
+  }
+  // 词法检查挡住 ../，但挡不住卷内目录符号链接。逐段 lstat，任何一段是
+  // 符号链接都拒绝，避免 /link -> /etc 后再接 /hostname 把卷外文件读出来。
+  let cursor = rootAbs;
+  for (const part of target.slice(rootAbs.length).split(sep).filter(Boolean)) {
+    cursor = join(cursor, part);
+    try {
+      if (lstatSync(cursor).isSymbolicLink()) throw new HttpError(403, 'FORBIDDEN', '不允许访问符号链接路径');
+    } catch (err) {
+      if (err instanceof HttpError) throw err;
+      if (err && err.code === 'ENOENT') break;
+      throw err;
+    }
   }
   return target;
 }
@@ -210,10 +224,12 @@ export async function receiveUpload(root, dirRel, rawName, stream, limitBytes) {
   const st = await stat(base);
   if (!st.isDirectory()) throw new HttpError(400, 'NOT_A_DIR', '上传目标不是文件夹');
   const name = String(rawName || '').trim().replace(/[\\/]/g, '');
-  if (!name || name === '.' || name === '..') throw new HttpError(422, 'BAD_NAME', '文件名不合法');
+  if (!name || name === '.' || name === '..' || name.startsWith('.upload-')) {
+    throw new HttpError(422, 'BAD_NAME', '文件名不合法');
+  }
   const finalName = await uniqueName(base, name);
   const target = join(base, finalName);
-  const temp = join(base, `.upload-${process.pid}-${Date.now()}.part`);
+  const temp = join(base, `.upload-${process.pid}-${randomBytes(8).toString('hex')}.part`);
 
   let size = 0;
   let overflow = false;

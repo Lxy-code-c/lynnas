@@ -1,3 +1,15 @@
+## 2.2.1 — 2026-12-15
+
+### 安全
+- `safePath` 逐段 `lstat`，目录符号链接不再能绕过卷边界（例如 `外链目录 -> /etc` 后读 `/外链目录/hostname`）。
+- 上传临时文件改用 `randomBytes` 唯一名，并拒绝 `.upload-` 开头的文件名，避免覆盖内部临时文件。
+- 监听非回环地址且管理员仍是默认密码时拒绝启动；`ALLOW_DEFAULT_ADMIN_REMOTE=true` 可显式放行。
+- `deploy/install.sh` 不再 `curl | bash` 执行远端 root 脚本，改用 NodeSource 签名 APT 源。
+
+### 测试
+- 冒烟 44 项全部通过，新增「穿过目录符号链接被拒」。
+- 测试脚本用 `fileURLToPath` 处理中文路径。
+
 ## 2.2.0 — 2026-12-15
 
 ### 新增
