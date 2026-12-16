@@ -1,3 +1,17 @@
+## 2.3.0 — 2026-12-16
+
+### 新增
+- **内置 WebDAV 服务**（`src/webdav.js`，`WEBDAV_PORT` 开启）：Windows 资源管理器 / macOS Finder / 电视与播放器可直接挂载，不依赖 Samba、NFS 或内核模块。
+  - 支持 OPTIONS / PROPFIND（Depth 0、1）/ GET（含 Range 206）/ HEAD / PUT / MKCOL / DELETE / MOVE / COPY / LOCK / UNLOCK / PROPPATCH。
+  - 与网页共用账号密码（Basic 认证），登录结果缓存 10 分钟，避免资源管理器浏览时反复 scrypt；失败按 IP 限流。
+  - 所有路径经 `safePath` 限制在数据卷内，根目录禁止写操作。
+- 存储管理「共享协议」新增 WebDAV 状态卡（运行中 / 关闭 / 端口），并给出 Windows 与 macOS 的连接方式。
+- 安装脚本默认开启 `WEBDAV_PORT=3201`（`WEBDAV_HOST=0.0.0.0`），`WEBDAV_PORT=0` 可关闭。
+
+### 测试
+- 冒烟 53 项全部通过，新增 10 项 WebDAV 断言（未认证 401、PROPFIND、PUT/GET 一致、MKCOL、列目录、MOVE、Range 206、DELETE）。
+- CI 双 Node 版本继续全绿。
+
 ## 2.2.1 — 2026-12-15
 
 ### 安全

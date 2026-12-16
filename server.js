@@ -11,8 +11,10 @@ import { registerSettingsRoutes } from './src/routes/settings.js';
 import { purgeExpiredTrash } from './src/files.js';
 import { sweepSessions } from './src/auth.js';
 import { verifyPassword } from './src/security.js';
+import { startWebDAV } from './src/webdav.js';
 
 const db = openDb();
+let webdavServer = null;
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '0:0:0:0:0:0:0:1']);
 if (!LOOPBACK_HOSTS.has(config.host) && !config.allowDefaultAdminRemote) {
@@ -89,6 +91,8 @@ registerSystemRoutes(router);
 registerSettingsRoutes(router);
 
 const server = createServer((req, res) => router.handler(req, res, ctx));
+
+webdavServer = startWebDAV({ config, db });
 
 server.listen(config.port, config.host, () => {
   const shown = config.host === '0.0.0.0' ? 'localhost' : config.host;

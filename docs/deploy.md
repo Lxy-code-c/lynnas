@@ -161,12 +161,13 @@ DATA_DIR=/mnt/disk2/lynnas
 | RAID / 存储池 | 内核层用 `deploy/raid.sh` 建 md 阵列；网页只读展示状态，不做在线扩容与重建按钮 |
 | SMART 健康 | 未做。用 `smartctl -a /dev/sdX` |
 | SMB / NFS | 用 `deploy/share.sh` 在系统层装服务并导出数据卷；网页只显示运行状态 |
+| WebDAV | 已内置（第九节 9.4），不依赖 Samba，安装默认开 3201 端口 |
 | 视频在线播放/转码、影视刮削 | 未做。视频点开是下载 |
 | 手机 App、WebDAV、SFTP | 未做 |
 | 单文件 > `MAX_UPLOAD_MB` | 会被拒。想传超大文件先调大，并同步放宽 Nginx `client_max_body_size` |
 | 多实例 / 公网高并发 | 不合适。SQLite 单文件 + 本地磁盘，换 Postgres 与对象存储才行 |
 
-## 九、快照、软 RAID 与 SMB/NFS
+## 九、快照、软 RAID、SMB/NFS 与 WebDAV
 
 ### 9.1 应用级快照
 
@@ -199,3 +200,23 @@ sudo bash deploy/share.sh nfs           # 装 NFS，导出到 192.168.0.0/16 与
 - 脚本只改自己写入的配置段，改前会备份 `smb.conf` / `exports`。
 
 网页「共享协议」卡片读的是 `systemctl is-active smbd/nfs-server` 与配置文件是否存在；显示「未安装」就说明还没跑上面的脚本。
+
+### 9.4 内置 WebDAV（推荐先用这个）
+
+不用装 Samba，也不用内核模块。`.env` 里：
+
+```ini
+WEBDAV_PORT=3201
+WEBDAV_HOST=0.0.0.0   # 只给本机用写 127.0.0.1
+```
+
+重启 `systemctl restart lynnas`，然后用网页同一套账号密码连接：
+
+- **Windows**：此电脑 → 映射网络驱动器 → 文件夹填 `http://<NAS的IP>:3201`，勾选「使用其他凭据」，账号填 `admin@nas.local`。
+- **macOS**：Finder → 前往 → 连接服务器 → `http://<NAS的IP>:3201`。
+- **电视 / Kodi / Infuse**：添加 WebDAV 源，地址同上。
+- **命令行自测**：`curl -u admin@nas.local:密码 -X PROPFIND -H 'Depth: 1' http://127.0.0.1:3201/`
+
+支持列目录、下载（含 Range 拖动进度）、上传、新建目录、改名、删除、复制。`WEBDAV_PORT=0` 关闭。
+
+> 安全：WebDAV 用 HTTP Basic，明文 HTTP 只适合内网。要从公网访问，前面套 Nginx + HTTPS（第四节），只反代 `/` 即可；或只开 WireGuard/Tailscale 内网穿透。

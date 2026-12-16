@@ -17,7 +17,7 @@ export default function renderStorage(body) {
       <div data-disks></div>
       <div class="section-title"><h4>磁盘阵列（软 RAID）</h4><span>只读状态</span></div>
       <div data-raid></div>
-      <div class="section-title"><h4>共享协议</h4><span>SMB / NFS 由系统层提供</span></div>
+      <div class="section-title"><h4>共享协议</h4><span>WebDAV 内置 · SMB / NFS 系统层</span></div>
       <div data-shares></div>
     </div>`;
 
@@ -88,7 +88,7 @@ export default function renderStorage(body) {
     try {
       const data = await api.get('/api/system/hardware');
       if (!alive) return;
-      const { raid, shares, filesystem } = data;
+      const { raid, shares, filesystem, webdav } = data;
       const arrays = raid.arrays || [];
       const raidRows = arrays
         .map(
@@ -120,10 +120,13 @@ export default function renderStorage(body) {
             <span class="tag ${info.active ? 'is-ok' : ''}">${info.active ? '运行中' : info.installed ? '已安装未启动' : '未安装'}</span>
           </div>
         </div>`;
+      const dav = webdav || { enabled: false };
       $('[data-shares]').innerHTML = `
+        ${shareCard('WebDAV（内置，无需装 Samba）', 'webdav', { installed: true, active: dav.enabled }, dav.enabled ? `http://<本机IP>:${dav.port}` : 'WEBDAV_PORT 未开启')}
         ${shareCard('SMB / Samba（Windows 映射网络驱动器）', 'samba', shares.samba, 'sudo bash deploy/share.sh samba')}
         ${shareCard('NFS（Linux / macOS 原生挂载）', 'nfs', shares.nfs, 'sudo bash deploy/share.sh nfs')}
-        <p class="card-hint">${icon('alert', 13)} 网页层不实现协议本身；脚本会装好服务、导出数据卷并给出连接地址。</p>`;
+        <p class="card-hint">${icon('shield', 13)} WebDAV 由 Node 直接提供，账号密码与网页登录一致，支持 GET/PUT/PROPFIND/MOVE 等常用方法；SMB/NFS 仍需系统层脚本。</p>
+        ${dav.enabled ? `<p class="card-hint">${icon('network', 13)} Windows：映射网络驱动器填 <code class="cmd">http://<本机IP>:${dav.port}</code>；macOS Finder：前往 → 连接服务器填同一地址。</p>` : ''}`;
     } catch (error) {
       $('[data-raid]').innerHTML = `<div class="empty"><p>${esc(error.message)}</p></div>`;
     }

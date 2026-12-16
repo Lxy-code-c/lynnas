@@ -35,13 +35,17 @@ const freePort = () =>
 const work = mkdtempSync(join(tmpdir(), 'lynnas-smoke-'));
 // 先把演示照片放进卷里，启动后就能测相册
 const port = await freePort();
+const webdavPort = await freePort();
 const base = `http://127.0.0.1:${port}`;
-const server = spawn(process.env.SMOKE_NODE || 'node', ['--disable-warning=ExperimentalWarning', 'server.js'], {
+const davBase = `http://127.0.0.1:${webdavPort}`;
+const server = spawn(process.env.SMOKE_NODE || process.execPath, ['--disable-warning=ExperimentalWarning', 'server.js'], {
   cwd: root,
   env: {
     ...process.env,
     PORT: String(port),
     HOST: '127.0.0.1',
+    WEBDAV_PORT: String(webdavPort),
+    WEBDAV_HOST: '127.0.0.1',
     DATA_DIR: work,
     ADMIN_EMAIL: 'boss@nas.local',
     ADMIN_PASSWORD: 'Boss@12345',
@@ -224,6 +228,34 @@ try {
   r = await call('GET', '/');
   const csp = r.headers.get('content-security-policy') || '';
   check('首页带 CSP 且禁止被嵌套', r.status === 200 && csp.includes("frame-ancestors 'none'"));
+
+
+  // —— WebDAV（内置，Basic 认证）——
+  const davAuth = `Basic ${Buffer.from('boss@nas.local:Boss@12345').toString('base64')}`;
+  const dav = (method, path, body, extra = {}) =>
+    fetch(davBase + path, { method, headers: { authorization: davAuth, ...extra }, body });
+  let d = await dav('OPTIONS', '/');
+  check('WebDAV OPTIONS 声明 DAV 1,2', d.status === 200 && (d.headers.get('dav') || '').includes('1'), String(d.status));
+  d = await fetch(davBase + '/', { method: 'PROPFIND' });
+  check('WebDAV 未认证 401', d.status === 401, String(d.status));
+  d = await dav('PROPFIND', '/', null, { depth: '0' });
+  const davXml = await d.text();
+  check('WebDAV PROPFIND 根目录', d.status === 207 && davXml.includes('<D:collection/>'), String(d.status));
+  d = await dav('PUT', '/文档/dav-测试.txt', 'dav hello', { 'content-type': 'text/plain' });
+  check('WebDAV PUT 新建文件', d.status === 201, String(d.status));
+  d = await dav('GET', '/文档/dav-测试.txt');
+  check('WebDAV GET 内容一致', d.status === 200 && (await d.text()) === 'dav hello', String(d.status));
+  d = await dav('MKCOL', '/文档/dav目录');
+  check('WebDAV MKCOL 建目录', d.status === 201, String(d.status));
+  d = await dav('PROPFIND', '/文档', null, { depth: '1' });
+  const listXml = await d.text();
+  check('WebDAV 列目录含新文件', d.status === 207 && listXml.includes('dav-测试.txt'));
+  d = await dav('MOVE', '/文档/dav-测试.txt', null, { destination: davBase + encodeURI('/文档/dav目录/移动后.txt') });
+  check('WebDAV MOVE 改名', d.status === 201, String(d.status));
+  d = await dav('GET', '/文档/dav目录/移动后.txt', null, { range: 'bytes=0-2' });
+  check('WebDAV Range 206', d.status === 206 && (await d.text()) === 'dav', String(d.status));
+  d = await dav('DELETE', '/文档/dav目录');
+  check('WebDAV DELETE 目录', d.status === 204, String(d.status));
 
   r = await call('POST', '/api/auth/logout', '{}', { 'content-type': 'application/json' });
   check('退出登录', r.status === 200);

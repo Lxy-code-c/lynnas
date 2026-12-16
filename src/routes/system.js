@@ -38,7 +38,17 @@ export function registerSystemRoutes(router) {
 
   router.get('/api/system/hardware', async (req, res, ctx) => {
     requireUser(req, ctx);
-    sendJson(res, 200, await hardwareOverview());
+    const hardware = await hardwareOverview();
+    const port = ctx.config.webdavPort;
+    sendJson(res, 200, {
+      ...hardware,
+      webdav: {
+        enabled: Boolean(port),
+        port,
+        host: ctx.config.webdavHost,
+        url: port ? `http://${ctx.config.webdavHost}:${port}` : null,
+      },
+    });
   });
 
   router.get('/api/system/activity', async (req, res, ctx) => {
