@@ -257,6 +257,45 @@ try {
   d = await dav('DELETE', '/文档/dav目录');
   check('WebDAV DELETE 目录', d.status === 204, String(d.status));
 
+
+  // —— 公开分享链接 ——
+  r = await call('POST', '/api/shares', JSON.stringify({ path: '/文档', days: 7 }), { 'content-type': 'application/json' });
+  const share = r.json || {};
+  check('创建免密分享', r.status === 201 && share.kind === 'folder' && Boolean(share.url), String(r.status));
+  let pub = await fetch(base + share.url);
+  let pubHtml = await pub.text();
+  check('分享页免登录可访问', pub.status === 200 && pubHtml.includes('使用说明.txt'), String(pub.status));
+  pub = await fetch(`${base}${share.url}/raw?path=${encodeURIComponent('使用说明.txt')}`);
+  check('分享文件可直接下载', pub.status === 200 && (await pub.text()).includes('LynNAS 使用说明'), String(pub.status));
+
+  r = await call('POST', '/api/shares', JSON.stringify({ path: '/文档/使用说明.txt', days: 1, password: '1234' }), { 'content-type': 'application/json' });
+  const locked = r.json || {};
+  check('创建带提取码分享', r.status === 201 && locked.hasPassword === true, String(r.status));
+  pub = await fetch(base + locked.url);
+  check('带码分享先显示提取码页', (await pub.text()).includes('提取码'), String(pub.status));
+  pub = await fetch(base + locked.url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: 'password=9999',
+  });
+  check('提取码错误 401', pub.status === 401, String(pub.status));
+  pub = await fetch(base + locked.url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: 'password=1234',
+    redirect: 'manual',
+  });
+  const shareCookie = (pub.headers.get('set-cookie') || '').split(';')[0];
+  check('提取码正确 302 并下发 cookie', pub.status === 302 && shareCookie.startsWith('lynnas_share='), String(pub.status));
+  pub = await fetch(base + locked.url, { headers: { cookie: shareCookie } });
+  check('带 cookie 打开分享内容', pub.status === 200 && (await pub.text()).includes('下载文件'), String(pub.status));
+
+  r = await call('DELETE', `/api/shares?id=${encodeURIComponent(share.id)}`);
+  check('取消分享', r.status === 200, String(r.status));
+  pub = await fetch(base + share.url);
+  check('取消后链接 404', pub.status === 404, String(pub.status));
+  r = await call('DELETE', `/api/shares?id=${encodeURIComponent(locked.id)}`);
+
   r = await call('POST', '/api/auth/logout', '{}', { 'content-type': 'application/json' });
   check('退出登录', r.status === 200);
   r = await call('GET', '/api/auth/me');

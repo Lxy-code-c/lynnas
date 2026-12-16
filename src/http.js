@@ -20,7 +20,7 @@ const MIME = {
   '.txt': 'text/plain; charset=utf-8',
 };
 
-const SECURITY_HEADERS = {
+export const SECURITY_HEADERS = {
   'Content-Security-Policy':
     "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
   'X-Content-Type-Options': 'nosniff',
@@ -132,14 +132,37 @@ function gzipCached(key, file) {
 
 export function createRouter({ publicDir, appName }) {
   const routes = [];
+  const publicRoutes = [];
 
-  const register = (method, path, handler) => {
+  const build = (method, path, handler) => {
     const keys = [];
     const pattern = path.replace(/\/:([A-Za-z_][A-Za-z0-9_]*)/g, (_, key) => {
       keys.push(key);
       return '/([^/]+)';
     });
-    routes.push({ method, regex: new RegExp(`^${pattern}$`), keys, handler });
+    return { method, regex: new RegExp(`^${pattern}$`), keys, handler };
+  };
+  const register = (method, path, handler) => {
+    routes.push(build(method, path, handler));
+  };
+  const registerPublic = (method, path, handler) => {
+    publicRoutes.push(build(method, path, handler));
+  };
+
+  const match = (list, method, pathname) => {
+    let pathMatched = false;
+    for (const route of list) {
+      if (!route.regex.test(pathname)) continue;
+      pathMatched = true;
+      if (route.method !== method) continue;
+      const found = route.regex.exec(pathname);
+      const params = {};
+      route.keys.forEach((key, i) => {
+        params[key] = decodeURIComponent(found[i + 1]);
+      });
+      return { route, params };
+    }
+    return pathMatched ? 'method' : null;
   };
 
   async function serveStatic(req, res, pathname) {
@@ -224,6 +247,21 @@ export function createRouter({ publicDir, appName }) {
     });
 
     if (!url.pathname.startsWith('/api/')) {
+      const hit = match(publicRoutes, req.method, url.pathname);
+      if (hit === 'method') {
+        res.writeHead(405, { ...SECURITY_HEADERS, 'Content-Type': 'text/plain; charset=utf-8' });
+        return res.end('Method Not Allowed');
+      }
+      if (hit) {
+        req.params = hit.params;
+        try {
+          await hit.route.handler(req, res, { ...ctx, appName });
+        } catch (err) {
+          if (!res.headersSent) sendError(res, err);
+          else res.end();
+        }
+        return;
+      }
       try {
         await serveStatic(req, res, url.pathname);
       } catch (err) {
@@ -261,6 +299,7 @@ export function createRouter({ publicDir, appName }) {
 
   return {
     get: (path, handler) => register('GET', path, handler),
+    public: (method, path, handler) => registerPublic(method, path, handler),
     post: (path, handler) => register('POST', path, handler),
     put: (path, handler) => register('PUT', path, handler),
     patch: (path, handler) => register('PATCH', path, handler),

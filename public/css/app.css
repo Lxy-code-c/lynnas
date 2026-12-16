@@ -2624,3 +2624,12 @@ html[data-theme='light'] .stat-cluster {
 .files-app.is-special .files-toolbar .files-search {
   display: none;
 }
+@media (max-width: 860px) {
+  .file-table .col-share-path,
+  .file-table .col-share-visits {
+    display: none;
+  }
+  .file-table .col-actions .link-btn {
+    white-space: nowrap;
+  }
+}

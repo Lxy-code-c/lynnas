@@ -12,6 +12,7 @@ import { purgeExpiredTrash } from './src/files.js';
 import { sweepSessions } from './src/auth.js';
 import { verifyPassword } from './src/security.js';
 import { startWebDAV } from './src/webdav.js';
+import { registerShareRoutes } from './src/shares.js';
 
 const db = openDb();
 let webdavServer = null;
@@ -89,6 +90,7 @@ registerAuthRoutes(router);
 registerFileRoutes(router);
 registerSystemRoutes(router);
 registerSettingsRoutes(router);
+registerShareRoutes(router);
 
 const server = createServer((req, res) => router.handler(req, res, ctx));
 

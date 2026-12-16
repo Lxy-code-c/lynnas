@@ -37,6 +37,7 @@ export default function renderFiles(body, ctx) {
         <div class="side-tree" data-tree></div>
         <p class="side-title side-title-gap">其他</p>
         <button type="button" class="side-item" data-snapshots>${icon('clock', 15)}<span>快照</span></button>
+        <button type="button" class="side-item" data-sharelist>${icon('network', 15)}<span>分享</span></button>
         <button type="button" class="side-item" data-trash>${icon('trash', 15)}<span>回收站</span></button>
         <div class="side-usage" data-usage>
           <p class="side-title">存储空间</p>
@@ -48,6 +49,7 @@ export default function renderFiles(body, ctx) {
         <div class="files-mobile-nav">
         <button type="button" class="is-active" data-mnav="browse">我的文件</button>
         <button type="button" data-mnav="snap">快照</button>
+        <button type="button" data-mnav="share">分享</button>
         <button type="button" data-mnav="trash">回收站</button>
       </div>
       <div class="files-toolbar">
@@ -130,6 +132,7 @@ export default function renderFiles(body, ctx) {
     });
     $('[data-trash]').classList.toggle('is-active', state.mode === 'trash');
     $('[data-snapshots]').classList.toggle('is-active', state.mode === 'snap');
+    $('[data-sharelist]').classList.toggle('is-active', state.mode === 'share');
     body.querySelector('.files-app').classList.toggle('is-special', state.mode !== 'browse');
     body.querySelectorAll('[data-mnav]').forEach((button) => {
       button.classList.toggle('is-active', button.dataset.mnav === state.mode || (state.mode === 'browse' && button.dataset.mnav === 'browse'));
@@ -149,6 +152,10 @@ export default function renderFiles(body, ctx) {
     }
     if (state.mode === 'snap') {
       $('[data-crumb]').innerHTML = `<button type="button" class="crumb-current">${icon('clock', 13)}快照</button>`;
+      return;
+    }
+    if (state.mode === 'share') {
+      $('[data-crumb]').innerHTML = `<button type="button" class="crumb-current">${icon('network', 13)}分享</button>`;
       return;
     }
     const parts = state.path.split('/').filter(Boolean);
@@ -194,6 +201,7 @@ export default function renderFiles(body, ctx) {
     menu.innerHTML = `
       ${item.kind === 'file' ? `<button type="button" data-act="download">${icon('download', 15)}下载</button>` : ''}
       ${item.kind === 'file' && kindOf(item.ext) === 'image' ? `<button type="button" data-act="preview">${icon('eye', 15)}预览</button>` : ''}
+      <button type="button" data-act="sharelink">${icon('network', 15)}创建分享</button>
       <button type="button" data-act="snapshot">${icon('clock', 15)}创建快照</button>
       <button type="button" data-act="share">${icon('lock', 15)}复制路径</button>
       <button type="button" data-act="rename">${icon('edit', 15)}重命名</button>
@@ -223,6 +231,7 @@ export default function renderFiles(body, ctx) {
           toast(item.path);
         }
       }
+      if (action === 'sharelink') openShareDialog(item);
       if (action === 'snapshot') snapshot(item);
       if (action === 'rename') rename(item);
       if (action === 'delete') remove(item);
@@ -383,6 +392,135 @@ export default function renderFiles(body, ctx) {
       toast('快照已创建，可在左侧「快照」里还原');
     } catch (error) {
       toast(error.message, 'error');
+    }
+  }
+
+  function openShareDialog(item) {
+    const { overlay, close } = modal({
+      title: '创建分享链接',
+      body: `
+        <p class="confirm-text">把「${esc(item.name)}」生成一个公开链接，拿到链接的人不用登录也能打开。</p>
+        <div class="field">
+          <label>有效期</label>
+          <select class="input" data-days>
+            <option value="7" selected>7 天</option>
+            <option value="1">1 天</option>
+            <option value="30">30 天</option>
+            <option value="0">永久有效</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>提取码（可选，4–32 位）</label>
+          <input class="input" data-password placeholder="留空则任何人拿到链接都能看" maxlength="32" />
+        </div>`,
+      footer: '<button class="btn btn-ghost" data-close>取消</button><button class="btn btn-primary" data-create>生成链接</button>',
+      size: 'sm',
+    });
+    const button = overlay.querySelector('[data-create]');
+    button.addEventListener('click', async () => {
+      button.disabled = true;
+      button.textContent = '生成中…';
+      try {
+        const password = overlay.querySelector('[data-password]').value.trim();
+        const days = Number(overlay.querySelector('[data-days]').value);
+        const share = await api.post('/api/shares', { path: item.path, days, password });
+        const link = `${location.origin}${share.url}`;
+        overlay.querySelector('.modal-body').innerHTML = `
+          <div class="field">
+            <label>分享链接</label>
+            <input class="input" data-link readonly value="${esc(link)}" />
+          </div>
+          <p class="confirm-text">${share.hasPassword ? '已设置提取码，记得一并告诉对方。' : '未设提取码，拿到链接即可打开。'} 有效期：${share.expiresAt ? '到 ' + formatDate(share.expiresAt) : '永久'}。</p>`;
+        overlay.querySelector('[data-create]').remove();
+        overlay.querySelector('[data-link]').addEventListener('focus', (event) => event.target.select());
+        try {
+          await navigator.clipboard.writeText(link);
+          toast('分享链接已复制');
+        } catch {
+          overlay.querySelector('[data-link]').select();
+          toast('请手动复制链接');
+        }
+        overlay.querySelector('[data-link]').focus();
+        paintSide();
+        if (state.mode === 'share') loadShares();
+      } catch (error) {
+        toast(error.message, 'error');
+        button.disabled = false;
+        button.textContent = '生成链接';
+      }
+    });
+    return { overlay, close };
+  }
+
+  async function loadShares() {
+    state.mode = 'share';
+    clearSelection();
+    markSide();
+    paintCrumb();
+    content.innerHTML = '<div class="empty"><p>读取分享…</p></div>';
+    try {
+      const data = await api.get('/api/shares');
+      if (!state.alive) return;
+      if (!data.items.length) {
+        content.innerHTML =
+          '<div class="drop-hint">' +
+          icon('network', 22) +
+          '<div style="margin-top:8px">还没有分享链接。在文件上点右键，选「创建分享」即可</div></div>';
+        return;
+      }
+      content.innerHTML = `
+        <div class="trash-head"><span>共 ${data.items.length} 个分享 · 取消后链接立即失效</span></div>
+        <table class="file-table">
+          <thead><tr><th>名称</th><th class="col-share-path">原位置</th><th class="col-time">有效期</th><th class="col-share-visits">访问</th><th class="col-actions">操作</th></tr></thead>
+          <tbody>
+            ${data.items
+              .map(
+                (item) => `
+              <tr>
+                <td><div class="cell-name">${item.kind === 'folder' ? `<span class="glyph glyph-folder" style="--glyph-size:26px">${icon('folder', 14)}</span>` : fileGlyph('', 26)}<span>${esc(item.name)}${item.hasPassword ? ' 🔒' : ''}</span></div></td>
+                <td class="col-path col-share-path">${esc(item.path)}</td>
+                <td class="col-time">${item.expiresAt ? formatDate(item.expiresAt) : '永久'}</td>
+                <td class="col-share-visits">${item.visits}</td>
+                <td class="col-actions">
+                  <button type="button" class="link-btn" data-share-copy="${esc(item.url)}">复制链接</button>
+                  <button type="button" class="link-btn is-danger" data-share-del="${esc(item.id)}">取消</button>
+                </td>
+              </tr>`
+              )
+              .join('')}
+          </tbody>
+        </table>`;
+      content.querySelectorAll('[data-share-copy]').forEach((button) => {
+        button.addEventListener('click', async () => {
+          const link = `${location.origin}${button.dataset.shareCopy}`;
+          try {
+            await navigator.clipboard.writeText(link);
+            toast('链接已复制');
+          } catch {
+            toast(link);
+          }
+        });
+      });
+      content.querySelectorAll('[data-share-del]').forEach((button) => {
+        button.addEventListener('click', () => {
+          confirmDialog({
+            title: '取消这个分享？',
+            message: '链接会立即失效，已经发出去的地址也打不开。',
+            confirmText: '取消分享',
+            onConfirm: async () => {
+              try {
+                await api.del(`/api/shares?id=${encodeURIComponent(button.dataset.shareDel)}`);
+                toast('分享已取消');
+                loadShares();
+              } catch (error) {
+                toast(error.message, 'error');
+              }
+            },
+          });
+        });
+      });
+    } catch (error) {
+      content.innerHTML = `<div class="empty"><strong>分享读取失败</strong><p>${esc(error.message)}</p></div>`;
     }
   }
 
@@ -732,10 +870,12 @@ export default function renderFiles(body, ctx) {
     button.addEventListener('click', () => {
       if (button.dataset.mnav === 'browse') load('/');
       if (button.dataset.mnav === 'snap') loadSnapshots();
+      if (button.dataset.mnav === 'share') loadShares();
       if (button.dataset.mnav === 'trash') loadTrash();
     });
   });
   $('[data-snapshots]').addEventListener('click', loadSnapshots);
+  $('[data-sharelist]').addEventListener('click', loadShares);
   $('[data-trash]').addEventListener('click', loadTrash);
   fileInput.addEventListener('change', () => {
     uploadFiles(fileInput.files);

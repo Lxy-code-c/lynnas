@@ -32,6 +32,21 @@ CREATE TABLE IF NOT EXISTS settings (
 );
 
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+
+-- 公开分享：token 是链接里的随机串，password_hash 为空表示免提取码
+CREATE TABLE IF NOT EXISTS shares (
+  id            TEXT PRIMARY KEY,
+  token         TEXT NOT NULL UNIQUE,
+  path          TEXT NOT NULL,
+  kind          TEXT NOT NULL CHECK (kind IN ('file', 'folder')),
+  password_hash TEXT,
+  expires_at    TEXT,
+  created_by    INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at    TEXT NOT NULL,
+  visits        INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS idx_shares_created ON shares(created_at);
 `;
 
 let db = null;

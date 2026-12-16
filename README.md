@@ -19,6 +19,7 @@
 | 回收站 | 删除默认移入回收站（保留原路径与删除时间），可单个还原、彻底删除或清空；还原时自动避让重名；`DELETE /api/files?permanent=1` 可跳过回收站直接删；超过 `TRASH_RETENTION_DAYS`（默认 30 天）的条目在启动和打开回收站时自动清理，设 0 关闭 |
 | 相册 | 递归扫描数据卷里的图片（最多 240 张），缩略图网格 + 全屏灯箱，键盘 ← → 切换 |
 | 存储管理 | 数据卷容量与占用（来自 `statfs`）、文件/文件夹计数、照片数；列出真实物理磁盘（`/proc/mounts` + `statfs`），系统盘单独标注；「磁盘阵列」读取 `/proc/mdstat` 展示软 RAID 状态，「共享协议」探测 Samba / NFS 安装与运行状态，并给出对应部署脚本 |
+| 分享链接 | 文件/文件夹右键「创建分享」：可选 1/7/30 天或永久，可设 4–32 位提取码；访客免登录打开 `/s/<token>`，支持文件夹逐级浏览、图片内联预览、视频 Range 拖动、单文件下载；侧栏「分享」可查访问次数与取消；提取码错误按 IP 限流，路径锁在分享目录内 |
 | 共享 | 内置 WebDAV（`WEBDAV_PORT` 开启，默认安装即开 3201）：Windows 映射网络驱动器、macOS Finder、电视/播放器可直接挂载；支持列目录、上传、下载、改名、删除、Range；账号与网页登录同一套，路径锁在数据卷内 |
 | 资源监控 | CPU 总体 + 每核占用、内存明细（含缓存/缓冲、Swap）、负载 1/5/15 分钟、运行时长、网络累计收发，2 秒刷新并画 sparkline |
 | 系统设置 | 左侧分类导航：设备信息（设备名、卷名、说明）、存储空间、外观主题（浅色/深色/跟随系统）、账号与安全（改密后踢掉其他会话）、关于本机；右侧卡片式排版 |
@@ -96,6 +97,10 @@ DELETE /api/files?path=                 移入回收站（&permanent=1 直接删
 POST /api/files/upload?path=&name=      流式上传（同名自动编号）
 GET  /api/files/raw?path=&download=1    读取文件，支持 Range
 
+POST /api/shares                        { path, days, password } 创建分享
+GET  /api/shares                        分享列表（含访问次数）
+DELETE /api/shares?id=                  取消分享
+
 GET  /api/snapshots                      快照列表
 POST /api/snapshots                     { path, label } 创建
 POST /api/snapshots/restore             { id } 还原到新目录
@@ -119,16 +124,20 @@ PATCH /api/settings                      仅管理员
 ```
 WEBDAV  http://<主机>:3201              Basic 认证，账号同网页登录
         PROPFIND / GET / PUT / MKCOL / MOVE / DELETE / LOCK
+
+公开分享（免登录）：
+/s/<token>                              分享页（文件夹可浏览，文件可直接下载）
+/s/<token>/raw?path=&inline=1           原始文件（支持 Range）
 ```
 
 ## 自测
 
 ```bash
-bash scripts/smoke.sh                     # 54 项接口冒烟，全绿
+bash scripts/smoke.sh                     # 64 项接口冒烟，全绿
 python3 <全栈网页工坊>/scripts/audit.py .  # 静态体检：0 error
 ```
 
-冒烟覆盖：未登录拦截、错误密码、限流前置、登录态、总览字段、存储容量、相册扫描、建夹/父目录缺失 404/重名 409、上传/同名改名/回读一致、Range 206、路径穿越拒绝、重命名、改设备名、最近改动、改密校验、删除→回收站、还原、永久删除、清空、快照创建/列表/还原/删除、WebDAV 未认证/列目录/上传/改名/Range/删除、gzip、ETag 304、CSP 与反嵌套头、退出登录。
+冒烟覆盖：未登录拦截、错误密码、限流前置、登录态、总览字段、存储容量、相册扫描、建夹/父目录缺失 404/重名 409、上传/同名改名/回读一致、Range 206、路径穿越拒绝、重命名、改设备名、最近改动、改密校验、删除→回收站、还原、永久删除、清空、快照创建/列表/还原/删除、WebDAV 未认证/列目录/上传/改名/Range/删除、分享免密访问/带码分享/取消后 404、gzip、ETag 304、CSP 与反嵌套头、退出登录。
 
 ## 装到真机
 
