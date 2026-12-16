@@ -124,7 +124,7 @@ WEBDAV  http://<主机>:3201              Basic 认证，账号同网页登录
 ## 自测
 
 ```bash
-bash scripts/smoke.sh                     # 53 项接口冒烟，全绿
+bash scripts/smoke.sh                     # 54 项接口冒烟，全绿
 python3 <全栈网页工坊>/scripts/audit.py .  # 静态体检：0 error
 ```
 

@@ -9,7 +9,7 @@
 - 安装脚本默认开启 `WEBDAV_PORT=3201`（`WEBDAV_HOST=0.0.0.0`），`WEBDAV_PORT=0` 可关闭。
 
 ### 测试
-- 冒烟 53 项全部通过，新增 10 项 WebDAV 断言（未认证 401、PROPFIND、PUT/GET 一致、MKCOL、列目录、MOVE、Range 206、DELETE）。
+- 冒烟 54 项全部通过，新增 10 项 WebDAV 断言（未认证 401、PROPFIND、PUT/GET 一致、MKCOL、列目录、MOVE、Range 206、DELETE）。
 - CI 双 Node 版本继续全绿。
 
 ## 2.2.1 — 2026-12-15
