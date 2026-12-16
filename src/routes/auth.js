@@ -1,5 +1,16 @@
 import { HttpError, readJson, sendJson } from '../http.js';
-import { clearSession, currentUser, issueSession, requireUser, sweepSessions } from '../auth.js';
+import {
+  clearSession,
+  currentUser,
+  issueSession,
+  listSessions,
+  requireUser,
+  revokeOtherSessions,
+  revokeSession,
+  sessionHash,
+  sweepSessions,
+} from '../auth.js';
+import { logAudit } from '../audit.js';
 import { hashPassword, rateLimit, verifyPassword } from '../security.js';
 import { email as emailRule, password as passwordRule, text } from '../validate.js';
 import { publicUser } from '../db.js';
@@ -27,18 +38,43 @@ export function registerAuthRoutes(router) {
     // 账号不存在也跑一次 scrypt，避免用响应时间探测邮箱是否注册
     if (!row) {
       verifyPassword(password, DUMMY_HASH);
+      logAudit(ctx.db, req, { email }, 'login.fail', '', '账号不存在');
       throw new HttpError(401, 'BAD_CREDENTIALS', '账号或密码不正确');
     }
     if (!verifyPassword(password, row.password_hash)) {
+      logAudit(ctx.db, req, { id: row.id, email }, 'login.fail', '', '密码错误');
       throw new HttpError(401, 'BAD_CREDENTIALS', '账号或密码不正确');
     }
     sweepSessions(ctx.db);
     issueSession(req, res, ctx, row.id);
+    logAudit(ctx.db, req, publicUser(row), 'login.ok', '', '');
     sendJson(res, 200, { user: publicUser(row) });
   });
 
   router.post('/api/auth/logout', async (req, res, ctx) => {
+    const user = currentUser(req, ctx);
+    if (user) logAudit(ctx.db, req, user, 'logout', '', '');
     clearSession(req, res, ctx);
+    sendJson(res, 200, { ok: true });
+  });
+
+  router.get('/api/sessions', async (req, res, ctx) => {
+    const user = requireUser(req, ctx);
+    const items = listSessions(ctx.db, user.id, sessionHash(req));
+    sendJson(res, 200, { items, count: items.length });
+  });
+
+  router.delete('/api/sessions', async (req, res, ctx) => {
+    const user = requireUser(req, ctx);
+    if (req.query.get('others') === '1') {
+      const removed = revokeOtherSessions(ctx.db, user.id, sessionHash(req));
+      logAudit(ctx.db, req, user, 'session.revoke_others', '', `${removed} 台设备`);
+      return sendJson(res, 200, { ok: true, removed });
+    }
+    const id = req.query.get('id') || '';
+    if (!id) throw new HttpError(422, 'BAD_ID', '缺少会话编号');
+    revokeSession(ctx.db, user.id, id, sessionHash(req));
+    logAudit(ctx.db, req, user, 'session.revoke', id, '');
     sendJson(res, 200, { ok: true });
   });
 
@@ -53,6 +89,7 @@ export function registerAuthRoutes(router) {
     const body = await readJson(req);
     const name = text(body.name, 'name', { min: 1, max: 40 });
     ctx.db.prepare('UPDATE users SET name = ? WHERE id = ?').run(name, user.id);
+    logAudit(ctx.db, req, user, 'profile.update', user.email, `改名 ${user.name} → ${name}`);
     sendJson(res, 200, { user: { ...user, name } });
   });
 
@@ -68,6 +105,7 @@ export function registerAuthRoutes(router) {
     ctx.db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hashPassword(next), user.id);
     ctx.db.prepare('DELETE FROM sessions WHERE user_id = ?').run(user.id);
     issueSession(req, res, ctx, user.id);
+    logAudit(ctx.db, req, user, 'password.change', user.email, '其他设备已下线');
     sendJson(res, 200, { ok: true });
   });
 }

@@ -1,5 +1,5 @@
 import { api } from '../api.js';
-import { esc, icon, toast, uptimeText } from '../ui.js';
+import { esc, formatDate, formatSize, icon, toast, uptimeText } from '../ui.js';
 
 function applyTheme(theme) {
   const resolved = theme === 'auto' ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : theme;
@@ -26,6 +26,7 @@ export default function renderSettings(body) {
         <button type="button" class="settings-tab" data-nav="storage">${icon('disk', 15)}存储空间</button>
         <button type="button" class="settings-tab" data-nav="appearance">${icon('sun', 15)}外观主题</button>
         <button type="button" class="settings-tab" data-nav="security">${icon('lock', 15)}账号与安全</button>
+        <button type="button" class="settings-tab" data-nav="audit">${icon('shield', 15)}审计日志</button>
         <button type="button" class="settings-tab" data-nav="about">${icon('info', 15)}关于本机</button>
       </aside>
       <div class="settings-main" data-panel>
@@ -84,6 +85,10 @@ export default function renderSettings(body) {
             <p class="card-label">物理磁盘</p>
             <div data-disks class="disk-list"><p class="muted">读取中…</p></div>
           </div>
+          <div class="card">
+            <p class="card-label">文件类型占用</p>
+            <div data-types class="type-list"><p class="muted">统计中…</p></div>
+          </div>
         </section>
 
         <section class="settings-panel" data-pane="appearance">
@@ -122,8 +127,24 @@ export default function renderSettings(body) {
             </div>
           </div>
           <div class="card">
-            <p class="card-label">会话</p>
+            <div class="card-head-row">
+              <p class="card-label">登录设备</p>
+              <button type="button" class="btn btn-ghost btn-sm" data-revoke-others>退出其他设备</button>
+            </div>
+            <div class="session-list" data-sessions><p class="muted">读取中…</p></div>
             <p class="hint">改密后其他设备上的登录会立即失效，需要重新登录。</p>
+          </div>
+        </section>
+
+        <section class="settings-panel" data-pane="audit">
+          <h2>审计日志</h2>
+          <div class="card">
+            <div class="card-head-row">
+              <p class="card-label">最近 100 条关键操作</p>
+              <button type="button" class="btn btn-ghost btn-sm" data-audit-refresh>${icon('refresh', 14)}刷新</button>
+            </div>
+            <p class="hint">登录、上传、删除、分享、改密都会留痕，保留 90 天。</p>
+            <div class="audit-list" data-audit><p class="muted">读取中…</p></div>
           </div>
         </section>
 
@@ -213,6 +234,22 @@ export default function renderSettings(body) {
         <dt>已用 / 可用</dt><dd>${(data.volume.used / 1024 ** 4).toFixed(2)} TB / ${(data.volume.free / 1024 ** 4).toFixed(2)} TB</dd>
         <dt>文件 / 文件夹</dt><dd>${data.volume.counts.files} / ${data.volume.counts.folders}</dd>
         <dt>照片</dt><dd>${data.volume.photos} 张</dd>`;
+      const typeLabels = { image: '图片', video: '视频', audio: '音频', doc: '文档', archive: '压缩包', other: '其他' };
+      const typeColors = { image: '#12b76a', video: '#6d5ce7', audio: '#f79009', doc: '#2e90fa', archive: '#ee46bc', other: '#98a2b3' };
+      const bytes = Number(data.bytes) || Object.values(data.types || {}).reduce((sum, value) => sum + Number(value || 0), 0);
+      $('[data-types]').innerHTML =
+        Object.entries(typeLabels)
+          .map(([key, label]) => {
+            const value = Number(data.types?.[key] || 0);
+            const pct = bytes ? Math.round((value / bytes) * 1000) / 10 : 0;
+            return `<div class="type-row">
+              <span class="type-dot" style="background:${typeColors[key]}"></span>
+              <span class="type-name">${label}</span>
+              <div class="type-bar"><i style="width:${pct}%;background:${typeColors[key]}"></i></div>
+              <span class="type-size">${value ? `${formatSize(value)} · ${pct}%` : '—'}</span>
+            </div>`;
+          })
+          .join('') + `<p class="hint">共 ${formatSize(bytes)}，按文件扩展名归类。</p>`;
       $('[data-disks]').innerHTML = data.disks
         .map(
           (disk) => `<div class="disk-row">
@@ -242,6 +279,93 @@ export default function renderSettings(body) {
         <dt>存储卷</dt><dd>${esc(data.device.name)} · ${data.volume.usage}% 已用</dd>`;
     } catch {
       /* 关于信息失败不阻塞 */
+    }
+  }
+
+
+  const AUDIT_LABELS = {
+    'login.ok': '登录成功',
+    'login.fail': '登录失败',
+    logout: '退出登录',
+    'file.upload': '上传文件',
+    'file.delete': '彻底删除',
+    'file.trash': '移入回收站',
+    'file.batch_trash': '批量删除',
+    'file.batch_move': '批量移动',
+    'file.batch_delete': '批量彻底删除',
+    'file.zip': '打包下载',
+    'folder.create': '新建文件夹',
+    'file.rename': '重命名',
+    'share.create': '创建分享',
+    'share.delete': '取消分享',
+    'session.revoke': '下线设备',
+    'session.revoke_others': '下线其他设备',
+    'password.change': '修改密码',
+    'profile.update': '修改资料',
+    'audit.clear': '清理日志',
+  };
+  const auditLabel = (action) => AUDIT_LABELS[action] || action;
+  const shortUa = (ua = '') => {
+    if (/iPhone|iPad/i.test(ua)) return 'iPhone / iPad';
+    if (/Android/i.test(ua)) return 'Android';
+    if (/Edg\//i.test(ua)) return 'Edge';
+    if (/Chrome\//i.test(ua)) return 'Chrome';
+    if (/Safari\//i.test(ua)) return 'Safari';
+    if (/Firefox\//i.test(ua)) return 'Firefox';
+    return ua ? '其他客户端' : '未知设备';
+  };
+
+  async function loadSessions() {
+    try {
+      const data = await api.get('/api/sessions');
+      if (!alive) return;
+      const list = data.items || [];
+      $('[data-sessions]').innerHTML =
+        list
+          .map(
+            (row) => `<div class="session-row">
+              <div class="session-main">
+                <div class="session-title">${esc(row.device)} ${row.current ? '<span class="badge-ok">本机</span>' : ''}</div>
+                <div class="session-meta">${esc(row.ip || '未知地址')} · 最近活跃 ${esc(formatDate(row.lastSeen))}</div>
+              </div>
+              ${row.current ? '' : `<button type="button" class="btn btn-ghost btn-sm is-danger" data-revoke="${row.id}">下线</button>`}
+            </div>`
+          )
+          .join('') || '<p class="muted">没有其他登录设备</p>';
+      body.querySelectorAll('[data-revoke]').forEach((button) => {
+        button.addEventListener('click', async () => {
+          try {
+            await api.del(`/api/sessions?id=${button.dataset.revoke}`);
+            toast('该设备已下线');
+            loadSessions();
+          } catch (error) {
+            toast(error.message, 'error');
+          }
+        });
+      });
+    } catch (error) {
+      $('[data-sessions]').innerHTML = `<p class="muted">${esc(error.message)}</p>`;
+    }
+  }
+
+  async function loadAudit() {
+    try {
+      const data = await api.get('/api/audit?limit=100');
+      if (!alive) return;
+      const items = data.items || [];
+      $('[data-audit]').innerHTML =
+        items
+          .map(
+            (row) => `<div class="audit-row">
+              <span class="audit-time">${esc(formatDate(row.createdAt))}</span>
+              <span class="audit-action">${esc(auditLabel(row.action))}</span>
+              <span class="audit-target" title="${esc(row.target || '')}">${esc(row.target || '—')}</span>
+              <span class="audit-who">${esc(row.email || row.ip || '')}</span>
+            </div>`
+          )
+          .join('') || '<p class="muted">还没有审计记录</p>';
+    } catch (error) {
+      $('[data-audit]').innerHTML = `<p class="muted">${esc(error.message)}</p>`;
     }
   }
 
@@ -287,7 +411,20 @@ export default function renderSettings(body) {
     }
   });
 
+  $('[data-revoke-others]').addEventListener('click', async () => {
+    try {
+      const result = await api.del('/api/sessions?others=1');
+      toast(result.removed ? `已下线 ${result.removed} 台设备` : '没有其他在线设备');
+      loadSessions();
+    } catch (error) {
+      toast(error.message, 'error');
+    }
+  });
+  $('[data-audit-refresh]').addEventListener('click', loadAudit);
+
   markTheme();
+  loadSessions();
+  loadAudit();
   loadSettings();
   loadOverview();
   loadStorage();

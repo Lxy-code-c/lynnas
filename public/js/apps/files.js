@@ -12,13 +12,26 @@ import {
 } from '../ui.js';
 
 const VIEW_KEY = 'lynnas-files-view';
+const TEXT_EXT = new Set([
+  '.txt', '.md', '.markdown', '.json', '.js', '.mjs', '.cjs', '.ts', '.tsx', '.jsx', '.css', '.scss',
+  '.html', '.htm', '.xml', '.yml', '.yaml', '.toml', '.ini', '.conf', '.sh', '.bash', '.py', '.go',
+  '.rs', '.java', '.c', '.h', '.cpp', '.hpp', '.sql', '.log', '.csv', '.srt', '.ass', '.gitignore',
+]);
+const isTextFile = (name = '') => {
+  const lower = String(name).toLowerCase();
+  const dot = lower.lastIndexOf('.');
+  return dot >= 0 && TEXT_EXT.has(lower.slice(dot));
+};
 
 export default function renderFiles(body, ctx) {
   const state = {
     path: '/',
     mode: 'browse',
     items: [],
+    query: '',
+    searchType: '',
     trash: [],
+    favorites: new Set(),
     selected: new Set(),
     loading: false,
     alive: true,
@@ -36,6 +49,8 @@ export default function renderFiles(body, ctx) {
         </button>
         <div class="side-tree" data-tree></div>
         <p class="side-title side-title-gap">其他</p>
+        <button type="button" class="side-item" data-recent-files>${icon('clock', 15)}<span>最近</span></button>
+        <button type="button" class="side-item" data-favorites>${icon('star', 15)}<span>收藏</span></button>
         <button type="button" class="side-item" data-snapshots>${icon('clock', 15)}<span>快照</span></button>
         <button type="button" class="side-item" data-sharelist>${icon('network', 15)}<span>分享</span></button>
         <button type="button" class="side-item" data-trash>${icon('trash', 15)}<span>回收站</span></button>
@@ -48,6 +63,8 @@ export default function renderFiles(body, ctx) {
       <div class="files-main">
         <div class="files-mobile-nav">
         <button type="button" class="is-active" data-mnav="browse">我的文件</button>
+        <button type="button" data-mnav="recent">最近</button>
+        <button type="button" data-mnav="fav">收藏</button>
         <button type="button" data-mnav="snap">快照</button>
         <button type="button" data-mnav="share">分享</button>
         <button type="button" data-mnav="trash">回收站</button>
@@ -59,15 +76,28 @@ export default function renderFiles(body, ctx) {
           <div class="crumb-pill" data-crumb></div>
           <label class="files-search">
             ${icon('search', 14)}
-            <input data-search placeholder="搜索当前文件夹" />
+            <input data-search placeholder="搜索当前文件夹，回车搜索全盘" />
           </label>
+          <select class="files-search-type" data-search-type title="按类型筛选">
+            <option value="">全部类型</option>
+            <option value="folder">文件夹</option>
+            <option value="image">图片</option>
+            <option value="video">视频</option>
+            <option value="audio">音频</option>
+            <option value="doc">文档</option>
+            <option value="archive">压缩包</option>
+            <option value="other">其他</option>
+          </select>
           <button type="button" class="btn btn-ghost" data-new-folder>${icon('folderPlus', 15)}新建文件夹</button>
+          <button type="button" class="icon-btn" data-upload-folder title="上传文件夹">${icon('folderPlus', 16)}</button>
           <button type="button" class="btn btn-primary" data-upload>${icon('upload', 15)}上传</button>
           <input type="file" multiple hidden data-file-input />
+          <input type="file" multiple webkitdirectory hidden data-folder-input />
         </div>
         <div class="files-selection" data-selection hidden>
           <span data-selected-count>已选 0 项</span>
-          <button type="button" class="btn btn-ghost" data-download-selected>${icon('download', 14)}下载</button>
+          <button type="button" class="btn btn-ghost" data-download-selected>${icon('download', 14)}打包下载</button>
+          <button type="button" class="btn btn-ghost" data-move-selected>${icon('folder', 14)}移动</button>
           <button type="button" class="btn btn-ghost is-danger" data-delete-selected>${icon('trash', 14)}删除</button>
           <button type="button" class="btn btn-ghost" data-clear-selected>取消选择</button>
         </div>
@@ -80,10 +110,12 @@ export default function renderFiles(body, ctx) {
   const $ = (selector) => body.querySelector(selector);
   const content = $('[data-body]');
   const fileInput = $('[data-file-input]');
+  const folderInput = $('[data-folder-input]');
   const searchInput = $('[data-search]');
   const selectionBar = $('[data-selection]');
 
   paintSide();
+  refreshFavorites();
   load('/');
 
   async function paintSide() {
@@ -132,8 +164,13 @@ export default function renderFiles(body, ctx) {
     });
     $('[data-trash]').classList.toggle('is-active', state.mode === 'trash');
     $('[data-snapshots]').classList.toggle('is-active', state.mode === 'snap');
+    $('[data-favorites]').classList.toggle('is-active', state.mode === 'fav');
+    $('[data-recent-files]').classList.toggle('is-active', state.mode === 'recent');
     $('[data-sharelist]').classList.toggle('is-active', state.mode === 'share');
-    body.querySelector('.files-app').classList.toggle('is-special', state.mode !== 'browse');
+    body.querySelector('.files-app').classList.toggle('is-special', !['browse', 'search'].includes(state.mode));
+    body.querySelector('.files-app').classList.toggle('is-search', state.mode === 'search');
+    const typeSelect = $('[data-search-type]');
+    if (typeSelect) typeSelect.classList.toggle('is-hidden', state.mode !== 'search');
     body.querySelectorAll('[data-mnav]').forEach((button) => {
       button.classList.toggle('is-active', button.dataset.mnav === state.mode || (state.mode === 'browse' && button.dataset.mnav === 'browse'));
     });
@@ -156,6 +193,18 @@ export default function renderFiles(body, ctx) {
     }
     if (state.mode === 'share') {
       $('[data-crumb]').innerHTML = `<button type="button" class="crumb-current">${icon('network', 13)}分享</button>`;
+      return;
+    }
+    if (state.mode === 'fav') {
+      $('[data-crumb]').innerHTML = `<button type="button" class="crumb-current">${icon('star', 13)}收藏</button>`;
+      return;
+    }
+    if (state.mode === 'recent') {
+      $('[data-crumb]').innerHTML = `<button type="button" class="crumb-current">${icon('clock', 13)}最近</button>`;
+      return;
+    }
+    if (state.mode === 'search') {
+      $('[data-crumb]').innerHTML = `<button type="button" class="crumb-current">${icon('search', 13)}搜索：${esc(state.query || '')}</button>`;
       return;
     }
     const parts = state.path.split('/').filter(Boolean);
@@ -198,18 +247,24 @@ export default function renderFiles(body, ctx) {
     document.querySelector('.menu')?.remove();
     const menu = document.createElement('div');
     menu.className = 'menu';
+    const favorite = state.favorites.has(item.path);
     menu.innerHTML = `
       ${item.kind === 'file' ? `<button type="button" data-act="download">${icon('download', 15)}下载</button>` : ''}
+      ${item.kind === 'file' ? `<button type="button" data-act="checksum">${icon('shield', 15)}校验和</button>` : ''}
       ${item.kind === 'file' && kindOf(item.ext) === 'image' ? `<button type="button" data-act="preview">${icon('eye', 15)}预览</button>` : ''}
+      ${item.kind === 'file' && isTextFile(item.name) ? `<button type="button" data-act="text">${icon('fileText', 15)}文本预览</button>` : ''}
+      <button type="button" data-act="favorite">${icon('star', 15)}${favorite ? '取消收藏' : '收藏'}</button>
       <button type="button" data-act="sharelink">${icon('network', 15)}创建分享</button>
       <button type="button" data-act="snapshot">${icon('clock', 15)}创建快照</button>
       <button type="button" data-act="share">${icon('lock', 15)}复制路径</button>
       <button type="button" data-act="rename">${icon('edit', 15)}重命名</button>
+      <button type="button" data-act="move">${icon('folder', 15)}移动到…</button>
       <button type="button" data-act="delete" class="is-danger">${icon('trash', 15)}移入回收站</button>`;
     document.body.appendChild(menu);
     const rect = anchor.getBoundingClientRect();
-    menu.style.top = `${Math.min(rect.bottom + 4, window.innerHeight - 190)}px`;
-    menu.style.left = `${Math.min(rect.left - 110, window.innerWidth - 180)}px`;
+    const menuHeight = menu.offsetHeight || 260;
+    menu.style.top = `${Math.max(8, Math.min(rect.bottom + 4, window.innerHeight - menuHeight - 12))}px`;
+    menu.style.left = `${Math.min(rect.left - 110, window.innerWidth - 200)}px`;
     const dismiss = (event) => {
       if (!menu.contains(event.target)) {
         menu.remove();
@@ -223,6 +278,10 @@ export default function renderFiles(body, ctx) {
       menu.remove();
       if (action === 'download') download(item);
       if (action === 'preview') preview(item);
+      if (action === 'text') previewText(item);
+      if (action === 'checksum') checksum(item);
+      if (action === 'favorite') toggleFavorite(item);
+      if (action === 'move') movePaths([item.path]);
       if (action === 'share') {
         try {
           await navigator.clipboard.writeText(item.path);
@@ -277,6 +336,8 @@ export default function renderFiles(body, ctx) {
 
   function sortedItems(list) {
     const { key, dir } = state.sort;
+    // 最近列表默认保留服务端的时间顺序，点表头才改排序
+    if (state.mode === 'recent' && key === 'name' && dir === 1) return [...list];
     return [...list].sort((a, b) => {
       if (a.kind !== b.kind) return a.kind === 'folder' ? -1 : 1;
       let diff = 0;
@@ -301,10 +362,17 @@ export default function renderFiles(body, ctx) {
   function render(list) {
     paintCrumb();
     if (!list.length) {
+      const message = state.mode === 'search'
+        ? `没有找到与「${state.query || ''}」匹配的文件`
+        : searchInput.value
+        ? '没有匹配的文件'
+        : state.mode === 'fav'
+          ? '还没有收藏。在文件右键菜单里点「收藏」，常用的东西就会出现在这里。'
+          : '这个文件夹是空的，把文件拖进来就会开始上传';
       content.innerHTML = `
         <div class="drop-hint">
-          ${icon('upload', 22)}
-          <div style="margin-top:8px">${searchInput.value ? '没有匹配的文件' : '这个文件夹是空的，把文件拖进来就会开始上传'}</div>
+          ${icon(state.mode === 'fav' ? 'star' : 'upload', 22)}
+          <div style="margin-top:8px">${esc(message)}</div>
         </div>`;
       return;
     }
@@ -694,6 +762,33 @@ export default function renderFiles(body, ctx) {
     link.remove();
   }
 
+  // 表单 POST 下载：路径多时不会把 URL 撑爆，由隐藏 iframe 承接响应
+  function downloadZip(paths) {
+    let frame = document.querySelector('iframe[name="lynnas-zip-frame"]');
+    if (!frame) {
+      frame = document.createElement('iframe');
+      frame.name = 'lynnas-zip-frame';
+      frame.style.display = 'none';
+      frame.title = '打包下载';
+      document.body.appendChild(frame);
+    }
+    const form = document.createElement('form');
+    form.method = 'POST';
+    form.action = '/api/files/zip';
+    form.target = frame.name;
+    form.style.display = 'none';
+    for (const path of paths) {
+      const input = document.createElement('input');
+      input.type = 'hidden';
+      input.name = 'path';
+      input.value = path;
+      form.appendChild(input);
+    }
+    document.body.appendChild(form);
+    form.submit();
+    window.setTimeout(() => form.remove(), 30_000);
+  }
+
   function preview(item) {
     const list = state.items.filter((entry) => entry.kind === 'file' && kindOf(entry.ext) === 'image');
     let index = list.findIndex((entry) => entry.path === item.path);
@@ -724,6 +819,196 @@ export default function renderFiles(body, ctx) {
     overlay.querySelector('[data-download]').addEventListener('click', () => download(list[index]));
     show(index);
     void close;
+  }
+
+
+  async function refreshFavorites() {
+    try {
+      const data = await api.get('/api/favorites');
+      state.favorites = new Set((data.items || []).filter((item) => !item.missing).map((item) => item.path));
+    } catch {
+      /* 收藏失败不影响文件浏览 */
+    }
+  }
+
+  async function loadFavorites() {
+    state.mode = 'fav';
+    searchInput.value = '';
+    clearSelection();
+    markSide();
+    paintCrumb();
+    content.innerHTML = '<div class="empty"><p>读取收藏…</p></div>';
+    try {
+      const data = await api.get('/api/favorites');
+      state.items = (data.items || []).filter((item) => !item.missing);
+      state.favorites = new Set(state.items.map((item) => item.path));
+      state.path = '/';
+      render(visibleItems());
+    } catch (error) {
+      content.innerHTML = `<div class="empty"><strong>收藏读取失败</strong><p>${esc(error.message)}</p></div>`;
+    }
+  }
+
+
+  async function loadRecent() {
+    state.mode = 'recent';
+    searchInput.value = '';
+    clearSelection();
+    markSide();
+    paintCrumb();
+    content.innerHTML = '<div class="empty"><p>读取最近文件…</p></div>';
+    try {
+      const data = await api.get('/api/system/activity?limit=50');
+      state.items = (data.recent || []).map((item) => ({
+        ...item,
+        kind: 'file',
+        mime: item.mime || '',
+        ext: item.ext || '',
+      }));
+      state.path = '/';
+      render(visibleItems());
+    } catch (error) {
+      content.innerHTML = `<div class="empty"><strong>读取失败</strong><p>${esc(error.message)}</p></div>`;
+    }
+  }
+
+  async function loadSearch(keyword, type = '') {
+    const query = String(keyword || '').trim();
+    if (!query) return;
+    state.mode = 'search';
+    state.query = query;
+    state.searchType = String(type || '');
+    const typeSelect = $('[data-search-type]');
+    if (typeSelect) typeSelect.value = state.searchType;
+    clearSelection();
+    markSide();
+    paintCrumb();
+    content.innerHTML = '<div class="empty"><p>全盘搜索中…</p></div>';
+    try {
+      const suffix = state.searchType ? `&type=${encodeURIComponent(state.searchType)}` : '';
+      const data = await api.get(`/api/files/search?q=${encodeURIComponent(query)}&limit=200${suffix}`);
+      state.items = data.items || [];
+      state.path = '/';
+      render(visibleItems());
+      if (data.truncated) toast('结果较多，只显示前 200 条', 'error');
+    } catch (error) {
+      content.innerHTML = `<div class="empty"><strong>搜索失败</strong><p>${esc(error.message)}</p></div>`;
+    }
+  }
+
+  async function toggleFavorite(item) {
+    const favorite = state.favorites.has(item.path);
+    try {
+      if (favorite) await api.del(`/api/favorites?path=${encodeURIComponent(item.path)}`);
+      else await api.post('/api/favorites', { path: item.path });
+      if (favorite) state.favorites.delete(item.path);
+      else state.favorites.add(item.path);
+      toast(favorite ? '已取消收藏' : '已加入收藏');
+      if (state.mode === 'fav') {
+        state.items = state.items.filter((entry) => state.favorites.has(entry.path));
+        render(visibleItems());
+      }
+    } catch (error) {
+      toast(error.message, 'error');
+    }
+  }
+
+  function previewText(item) {
+    const { overlay, close } = modal({
+      title: `${item.name} · ${formatSize(item.size)}`,
+      body: '<div class="text-preview-loading">读取中…</div>',
+      footer: `<button type="button" class="btn btn-ghost" data-copy>${icon('fileText', 15)}复制内容</button><button type="button" class="btn btn-primary" data-download>${icon('download', 15)}下载</button>`,
+      size: 'lg',
+    });
+    overlay.querySelector('[data-download]').addEventListener('click', () => download(item));
+    api
+      .get(`/api/files/text?path=${encodeURIComponent(item.path)}`)
+      .then((data) => {
+        overlay.querySelector('.modal-body').innerHTML = `
+          ${data.truncated ? '<p class="hint">文件较大，只显示前 200 KB。</p>' : ''}
+          <pre class="text-preview" data-text>${esc(data.content)}</pre>`;
+        overlay.querySelector('[data-copy]').addEventListener('click', async () => {
+          try {
+            await navigator.clipboard.writeText(data.content);
+            toast('内容已复制');
+          } catch {
+            toast('浏览器不允许自动复制，请手动选择', 'error');
+          }
+        });
+      })
+      .catch((error) => {
+        overlay.querySelector('.modal-body').innerHTML = `<p class="empty">${esc(error.message)}</p>`;
+        overlay.querySelector('[data-copy]').disabled = true;
+      });
+    void close;
+  }
+
+
+  function checksum(item) {
+    const { overlay } = modal({
+      title: `校验和 · ${item.name}`,
+      body: '<div class="text-preview-loading">正在计算 SHA-256…</div>',
+      footer: '<button class="btn btn-ghost" data-copy disabled>复制校验值</button>',
+      size: 'sm',
+    });
+    api
+      .get(`/api/files/checksum?path=${encodeURIComponent(item.path)}`)
+      .then((data) => {
+        overlay.querySelector('.modal-body').innerHTML = `
+          <p class="hint">备份或传输完成后，对比两边的 SHA-256 就能确认文件完全一致。</p>
+          <div class="checksum-box" data-hash>${esc(data.sha256)}</div>
+          <p class="hint">大小 ${formatSize(data.size)}</p>`;
+        const button = overlay.querySelector('[data-copy]');
+        button.disabled = false;
+        button.addEventListener('click', async () => {
+          try {
+            await navigator.clipboard.writeText(data.sha256);
+            toast('校验值已复制');
+          } catch {
+            toast('浏览器不允许自动复制，请手动选择', 'error');
+          }
+        });
+      })
+      .catch((error) => {
+        overlay.querySelector('.modal-body').innerHTML = `<p class="empty">${esc(error.message)}</p>`;
+      });
+  }
+
+  function movePaths(paths) {
+    if (!paths.length) return;
+    const parent = paths[0].split('/').slice(0, -1).join('/') || '/';
+    const { overlay } = modal({
+      title: paths.length > 1 ? `移动 ${paths.length} 项` : '移动到',
+      body: `
+        <p class="confirm-text">目标文件夹的路径，例如 <code>/文档</code> 或 <code>/照片/2026</code>。</p>
+        <div class="field"><label>目标文件夹</label><input class="input" data-target value="${esc(state.mode === 'browse' ? state.path : parent)}" /></div>`,
+      footer: '<button class="btn btn-ghost" data-close>取消</button><button class="btn btn-primary" data-move>移动</button>',
+      size: 'sm',
+    });
+    const button = overlay.querySelector('[data-move]');
+    button.addEventListener('click', async () => {
+      const target = overlay.querySelector('[data-target]').value.trim() || '/';
+      button.disabled = true;
+      button.textContent = '移动中…';
+      try {
+        const result = await api.post('/api/files/batch', { action: 'move', target, paths });
+        if (!result.ok) {
+          const failed = result.results.find((item) => !item.ok);
+          toast(failed ? `${failed.path}：${failed.error}` : '部分文件移动失败', 'error');
+        } else {
+          toast(`已移动 ${result.done} 项到 ${target}`);
+        }
+        overlay.remove();
+        clearSelection();
+        if (state.mode === 'fav') loadFavorites();
+        else load(state.path, { silent: true });
+        paintSide();
+      } catch (error) {
+        toast(error.message, 'error');
+        button.disabled = false;
+        button.textContent = '移动';
+      }
+    });
   }
 
   function newFolder() {
@@ -782,7 +1067,8 @@ export default function renderFiles(body, ctx) {
         await api.patch('/api/files/rename', { path: item.path, name });
         toast('已重命名');
         close();
-        load(state.path, { silent: true });
+        if (state.mode === 'fav') loadFavorites();
+        else load(state.path, { silent: true });
         paintSide();
       } catch (error) {
         toast(error.message, 'error');
@@ -799,7 +1085,8 @@ export default function renderFiles(body, ctx) {
         try {
           await api.del(`/api/files?path=${encodeURIComponent(item.path)}`);
           toast('已移入回收站');
-          load(state.path, { silent: true });
+          if (state.mode === 'fav') loadFavorites();
+          else load(state.path, { silent: true });
           paintSide();
         } catch (error) {
           toast(error.message, 'error');
@@ -851,6 +1138,78 @@ export default function renderFiles(body, ctx) {
     load(state.path, { silent: true });
   }
 
+
+  async function uploadFolder(files) {
+    const list = Array.from(files);
+    if (!list.length) return;
+    const joinRel = (base, rel) => {
+      const out = `${base}/${rel}`.replace(/\/+/g, '/').replace(/\/$/, '');
+      return out || '/';
+    };
+    const ensured = new Set([state.path]);
+    const ensurePath = async (relDir) => {
+      if (!relDir) return state.path;
+      let current = state.path;
+      for (const part of relDir.split('/').filter(Boolean)) {
+        const next = joinRel(current, part);
+        if (!ensured.has(next)) {
+          try {
+            await api.post('/api/files/folder', { path: current, name: part });
+          } catch (error) {
+            if (!/已存在/.test(error.message)) throw error;
+          }
+          ensured.add(next);
+        }
+        current = next;
+      }
+      return current;
+    };
+    const { overlay, close } = modal({
+      title: `上传文件夹到 ${state.path}`,
+      body: `<div class="upload-list">${list
+        .map(
+          (file, index) => `
+          <div class="upload-row" data-row="${index}">
+            <div class="top"><span>${esc(file.webkitRelativePath || file.name)}</span><span data-pct>等待</span></div>
+            <div class="bar"><i style="width:0%"></i></div>
+          </div>`
+        )
+        .join('')}</div>`,
+      footer: '<button class="btn btn-ghost" data-close>收起</button>',
+      dismissible: false,
+    });
+    let failed = 0;
+    for (let index = 0; index < list.length; index += 1) {
+      const file = list[index];
+      const row = overlay.querySelector(`[data-row="${index}"]`);
+      const pct = row.querySelector('[data-pct]');
+      const bar = row.querySelector('.bar > i');
+      try {
+        const rel = file.webkitRelativePath || file.name;
+        const dir = rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : '';
+        const target = await ensurePath(dir);
+        pct.textContent = '上传中';
+        await api.upload(`/api/files/upload?path=${encodeURIComponent(target)}&name=${encodeURIComponent(file.name)}`, file, {
+          onProgress: (value) => {
+            pct.textContent = `${value}%`;
+            bar.style.width = `${value}%`;
+          },
+        });
+        pct.textContent = '完成';
+        bar.style.width = '100%';
+      } catch (error) {
+        failed += 1;
+        pct.textContent = '失败';
+        bar.style.background = 'var(--danger)';
+      }
+    }
+    if (failed) toast(`${failed} 个文件上传失败`, 'error');
+    else toast(`已上传文件夹里的 ${list.length} 个文件`);
+    close();
+    load(state.path, { silent: true });
+    paintSide();
+  }
+
   $('[data-back]').addEventListener('click', () => {
     if (state.cursor > 0) {
       state.cursor -= 1;
@@ -863,23 +1222,50 @@ export default function renderFiles(body, ctx) {
       load(state.history[state.cursor]);
     }
   });
-  $('[data-refresh]').addEventListener('click', () => (state.mode === 'trash' ? loadTrash() : load(state.path)));
+  $('[data-refresh]').addEventListener('click', () => {
+    if (state.mode === 'trash') loadTrash();
+    else if (state.mode === 'snap') loadSnapshots();
+    else if (state.mode === 'share') loadShares();
+    else if (state.mode === 'fav') loadFavorites();
+    else if (state.mode === 'recent') loadRecent();
+    else if (state.mode === 'search') loadSearch(state.query, state.searchType);
+    else load(state.path);
+  });
   $('[data-new-folder]').addEventListener('click', newFolder);
   $('[data-upload]').addEventListener('click', () => fileInput.click());
+  $('[data-upload-folder]').addEventListener('click', () => folderInput.click());
   body.querySelectorAll('[data-mnav]').forEach((button) => {
     button.addEventListener('click', () => {
       if (button.dataset.mnav === 'browse') load('/');
+      if (button.dataset.mnav === 'fav') loadFavorites();
+      if (button.dataset.mnav === 'recent') loadRecent();
       if (button.dataset.mnav === 'snap') loadSnapshots();
       if (button.dataset.mnav === 'share') loadShares();
       if (button.dataset.mnav === 'trash') loadTrash();
     });
   });
+  $('[data-favorites]').addEventListener('click', loadFavorites);
+  $('[data-recent-files]').addEventListener('click', loadRecent);
   $('[data-snapshots]').addEventListener('click', loadSnapshots);
   $('[data-sharelist]').addEventListener('click', loadShares);
   $('[data-trash]').addEventListener('click', loadTrash);
   fileInput.addEventListener('change', () => {
     uploadFiles(fileInput.files);
     fileInput.value = '';
+  });
+  folderInput.addEventListener('change', () => {
+    uploadFolder(folderInput.files);
+    folderInput.value = '';
+  });
+
+  searchInput.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      loadSearch(searchInput.value, $('[data-search-type]').value);
+    }
+  });
+  $('[data-search-type]').addEventListener('change', (event) => {
+    if (state.mode === 'search' && state.query) loadSearch(state.query, event.target.value);
   });
 
   let searchTimer = 0;
@@ -895,11 +1281,13 @@ export default function renderFiles(body, ctx) {
 
   $('[data-clear-selected]').addEventListener('click', clearSelection);
   $('[data-download-selected]').addEventListener('click', () => {
-    [...state.selected].forEach((path, i) => {
-      const item = state.items.find((entry) => entry.path === path);
-      if (item && item.kind === 'file') setTimeout(() => download(item), i * 220);
-    });
-    toast('开始下载所选文件');
+    const paths = [...state.selected];
+    if (!paths.length) return;
+    downloadZip(paths);
+    toast(`正在打包 ${paths.length} 项`);
+  });
+  $('[data-move-selected]').addEventListener('click', () => {
+    movePaths([...state.selected]);
   });
   $('[data-delete-selected]').addEventListener('click', () => {
     const targets = [...state.selected].map((path) => state.items.find((entry) => entry.path === path)).filter(Boolean);
@@ -908,18 +1296,16 @@ export default function renderFiles(body, ctx) {
       title: '批量删除',
       message: `选中的 ${targets.length} 项都会移入回收站。`,
       onConfirm: async () => {
-        let failed = 0;
-        for (const item of targets) {
-          try {
-            await api.del(`/api/files?path=${encodeURIComponent(item.path)}`);
-          } catch {
-            failed += 1;
-          }
+        try {
+          const result = await api.post('/api/files/batch', { action: 'trash', paths: targets.map((item) => item.path) });
+          if (!result.ok) toast(`${result.total - result.done} 项删除失败`, 'error');
+          else toast(`已把 ${result.done} 项移入回收站`);
+        } catch (error) {
+          toast(error.message, 'error');
         }
-        if (failed) toast(`${failed} 项删除失败`, 'error');
-        else toast('已移入回收站');
         clearSelection();
-        load(state.path, { silent: true });
+        if (state.mode === 'fav') loadFavorites();
+        else load(state.path, { silent: true });
         paintSide();
       },
     });

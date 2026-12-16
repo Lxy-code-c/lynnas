@@ -162,7 +162,10 @@ DATA_DIR=/mnt/disk2/lynnas
 | SMART 健康 | 未做。用 `smartctl -a /dev/sdX` |
 | SMB / NFS | 用 `deploy/share.sh` 在系统层装服务并导出数据卷；网页只显示运行状态 |
 | WebDAV | 已内置（第九节 9.4），不依赖 Samba，安装默认开 3201 端口 |
-| 公开分享链接 | 已做。文件/文件夹可生成带有效期与提取码的 `/s/<token>` 链接，访客免登录 |
+| 公开分享链接 | 已做。文件/文件夹可生成带有效期与提取码的 `/s/<token>` 链接，访客免登录；文件夹支持打包下载 |
+| 全盘搜索 / 收藏 / 最近 | 已做。按文件名扫卷，收藏与最近列表存在 SQLite，换设备登录也在 |
+| 审计日志 / 登录设备 | 已做。关键操作保留 90 天，可查看 IP 与活跃时间、单独下线设备 |
+| 健康检查 | `GET /api/health`，免登录，适合 Nginx upstream 检查和 Uptime 监控 |
 | 视频在线播放/转码、影视刮削 | 未做。视频点开是下载 |
 | 手机 App、WebDAV、SFTP | 未做 |
 | 单文件 > `MAX_UPLOAD_MB` | 会被拒。想传超大文件先调大，并同步放宽 Nginx `client_max_body_size` |

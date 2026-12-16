@@ -19,7 +19,13 @@
 | 回收站 | 删除默认移入回收站（保留原路径与删除时间），可单个还原、彻底删除或清空；还原时自动避让重名；`DELETE /api/files?permanent=1` 可跳过回收站直接删；超过 `TRASH_RETENTION_DAYS`（默认 30 天）的条目在启动和打开回收站时自动清理，设 0 关闭 |
 | 相册 | 递归扫描数据卷里的图片（最多 240 张），缩略图网格 + 全屏灯箱，键盘 ← → 切换 |
 | 存储管理 | 数据卷容量与占用（来自 `statfs`）、文件/文件夹计数、照片数；列出真实物理磁盘（`/proc/mounts` + `statfs`），系统盘单独标注；「磁盘阵列」读取 `/proc/mdstat` 展示软 RAID 状态，「共享协议」探测 Samba / NFS 安装与运行状态，并给出对应部署脚本 |
+| 全盘搜索 | 顶部搜索框输入后按回车，按文件名扫描整个数据卷（最多 3 万条目、14 层深），结果可继续按类型筛选；目录结果直接点开 |
+| 收藏与最近 | 右键「收藏」把常用文件钉在侧栏；「最近」按修改时间列出全卷最近 50 个文件，跨文件夹找回刚放进去的东西 |
+| 批量操作 | 勾选多项后统一打包下载（流式 ZIP，不落临时文件）、移动到指定目录、移入回收站；同名自动加 `(1)`，单项失败不影响其余 |
+| 预览与校验 | 文本/代码/日志直接弹窗预览（最多 200 KB），图片走相册预览；任意文件可算 SHA-256，备份后对一下就知道有没有传坏 |
+| 文件夹上传 | 工具栏选整个文件夹，保留原有层级自动建目录再逐个上传，浏览器端显示每个文件的进度 |
 | 分享链接 | 文件/文件夹右键「创建分享」：可选 1/7/30 天或永久，可设 4–32 位提取码；访客免登录打开 `/s/<token>`，支持文件夹逐级浏览、图片内联预览、视频 Range 拖动、单文件下载；侧栏「分享」可查访问次数与取消；提取码错误按 IP 限流，路径锁在分享目录内 |
+| 审计与设备 | 登录、上传、删除、分享、改密、下线设备全部留痕，保留 90 天；设置里能看到每台登录设备的 IP、最近活跃时间，可单独下线或一键退出其他设备；同一浏览器重复登录只保留最新会话 |
 | 共享 | 内置 WebDAV（`WEBDAV_PORT` 开启，默认安装即开 3201）：Windows 映射网络驱动器、macOS Finder、电视/播放器可直接挂载；支持列目录、上传、下载、改名、删除、Range；账号与网页登录同一套，路径锁在数据卷内 |
 | 资源监控 | CPU 总体 + 每核占用、内存明细（含缓存/缓冲、Swap）、负载 1/5/15 分钟、运行时长、网络累计收发，2 秒刷新并画 sparkline |
 | 系统设置 | 左侧分类导航：设备信息（设备名、卷名、说明）、存储空间、外观主题（浅色/深色/跟随系统）、账号与安全（改密后踢掉其他会话）、关于本机；右侧卡片式排版 |
@@ -74,7 +80,7 @@ flynas/
 │   ├── css/tokens.css     亮/暗色变量
 │   ├── css/app.css        桌面外壳、窗口、各应用样式
 │   └── js/                api / ui / desktop / app + apps/*.js
-├── scripts/smoke.mjs      接口冒烟（临时库 + 随机端口，37 项）
+├── scripts/smoke.mjs      接口冒烟（临时库 + 随机端口，87 项）
 ├── deploy/                真机部署：install.sh（一键装）、backup.sh、update.sh、uninstall.sh、nginx.conf
 ├── docs/deploy.md         局域网、systemd、Nginx、备份、真机说明
 ├── docs/install-debian.md 装到真机的完整步骤（Debian 12 一条命令）
@@ -96,6 +102,20 @@ PATCH /api/files/rename                 { path, name }
 DELETE /api/files?path=                 移入回收站（&permanent=1 直接删除）
 POST /api/files/upload?path=&name=      流式上传（同名自动编号）
 GET  /api/files/raw?path=&download=1    读取文件，支持 Range
+GET  /api/files/search?q=&type=&limit=  全盘按文件名搜索
+GET  /api/files/text?path=              文本预览（≤2 MB，返回前 200 KB）
+GET  /api/files/checksum?path=          SHA-256 校验和
+POST /api/files/batch                   { action: trash|delete|move, paths, target }
+GET  /api/files/zip?path=a&path=b       流式打包下载（store，无临时文件）
+POST /api/files/zip                     表单提交 path 多项，批量下载不撑 URL
+
+GET  /api/favorites                     收藏列表
+POST /api/favorites                     { path }
+DELETE /api/favorites?path=
+GET  /api/sessions                      登录设备（标记 current）
+DELETE /api/sessions?id= | ?others=1    下线设备 / 退出其他设备
+GET  /api/audit?limit=&action=          审计日志（管理员）
+GET  /api/health                        健康检查（免登录，给反代/监控用）
 
 POST /api/shares                        { path, days, password } 创建分享
 GET  /api/shares                        分享列表（含访问次数）
@@ -133,11 +153,11 @@ WEBDAV  http://<主机>:3201              Basic 认证，账号同网页登录
 ## 自测
 
 ```bash
-bash scripts/smoke.sh                     # 64 项接口冒烟，全绿
+bash scripts/smoke.sh                     # 87 项接口冒烟，全绿
 python3 <全栈网页工坊>/scripts/audit.py .  # 静态体检：0 error
 ```
 
-冒烟覆盖：未登录拦截、错误密码、限流前置、登录态、总览字段、存储容量、相册扫描、建夹/父目录缺失 404/重名 409、上传/同名改名/回读一致、Range 206、路径穿越拒绝、重命名、改设备名、最近改动、改密校验、删除→回收站、还原、永久删除、清空、快照创建/列表/还原/删除、WebDAV 未认证/列目录/上传/改名/Range/删除、分享免密访问/带码分享/取消后 404、gzip、ETag 304、CSP 与反嵌套头、退出登录。
+冒烟覆盖：未登录拦截、错误密码、限流前置、登录态、总览字段、存储容量与类型统计、相册扫描、建夹/父目录缺失 404/重名 409、上传/同名改名/回读一致、Range 206、路径穿越拒绝、重命名、改设备名、最近改动与最近列表、改密校验、删除→回收站、还原、永久删除、清空、快照创建/列表/还原/删除、WebDAV 未认证/列目录/上传/改名/Range/删除、分享免密访问/带码分享/取消后 404、分享打包、全盘搜索与类型筛选、收藏增删、文本预览与二进制拒绝、SHA-256、批量移动/删除、流式 ZIP 结构与中文名、健康检查、设备列表与当前会话保护、审计日志、gzip、ETag 304、CSP 与反嵌套头、退出登录。
 
 ## 装到真机
 

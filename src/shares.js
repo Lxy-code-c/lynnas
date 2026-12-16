@@ -6,6 +6,8 @@ import { SECURITY_HEADERS, HttpError, readJson, sendJson } from './http.js';
 import { requireUser } from './auth.js';
 import { hashPassword, rateLimit, verifyPassword } from './security.js';
 import { safePath } from './files.js';
+import { collectZipEntries, streamZip } from './zip.js';
+import { logAudit } from './audit.js';
 
 const COOKIE = 'lynnas_share';
 const unlocks = new Map(); // cookie 值 → { token, expires }
@@ -203,6 +205,7 @@ h1{font-size:26px;margin:10px 0 6px;word-break:break-all}
 .card{background:#fff;border-radius:18px;box-shadow:0 18px 48px rgba(17,24,39,.12);margin:-26px auto 28px;max-width:860px;padding:18px;position:relative}
 .crumbs{display:flex;flex-wrap:wrap;gap:6px;font-size:13px;color:#6b7280;padding:4px 6px 12px}
 .crumbs a{color:#12b76a;text-decoration:none}
+.zipbtn{margin-left:auto;display:inline-flex;align-items:center;gap:4px;padding:6px 10px;border-radius:8px;background:#e9f9f1;color:#0f9d58!important;font-size:12.5px;text-decoration:none;white-space:nowrap}
 .row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 10px;border-top:1px solid #f1f3f6;text-decoration:none;color:inherit}
 .row:hover{background:#f8fafb;border-radius:10px}
 .row-main{display:flex;flex-direction:column;gap:3px;min-width:0}
@@ -224,7 +227,7 @@ h1{font-size:26px;margin:10px 0 6px;word-break:break-all}
   if (dir) {
     const breadcrumb = `<div class="crumbs"><a href="/s/${esc(row.token)}">${esc(title)}</a>${crumbs
       .map((crumb, index) => ` / <a href="/s/${esc(row.token)}?path=${encodeURIComponent(crumbs.slice(0, index + 1).join('/'))}">${esc(crumb)}</a>`)
-      .join('')}</div>`;
+      .join('')}<a class="zipbtn" href="/s/${esc(row.token)}/zip">⬇ 打包下载</a></div>`;
     const rows = dir
       .map((entry) => {
         const childRel = relPath ? `${relPath}/${entry.name}` : entry.name;
@@ -279,6 +282,7 @@ export function registerShareRoutes(router) {
       )
       .run(id, token, path, info.isDirectory() ? 'folder' : 'file', password ? hashPassword(password) : null, expires, user.id, new Date().toISOString());
     const row = ctx.db.prepare('SELECT * FROM shares WHERE id = ?').get(id);
+    logAudit(ctx.db, req, user, 'share.create', path, `${info.isDirectory() ? '文件夹' : '文件'} · ${days ? `${days} 天` : '永久'}${password ? ' · 带提取码' : ''}`);
     sendJson(res, 201, shareView(row));
   });
 
@@ -292,8 +296,10 @@ export function registerShareRoutes(router) {
     requireUser(req, ctx);
     const id = req.query.get('id') || '';
     if (!id) throw new HttpError(422, 'BAD_ID', '缺少分享编号');
+    const row = ctx.db.prepare('SELECT path FROM shares WHERE id = ?').get(id);
     const result = ctx.db.prepare('DELETE FROM shares WHERE id = ?').run(id);
     if (result.changes === 0) throw new HttpError(404, 'NOT_FOUND', '分享不存在');
+    logAudit(ctx.db, req, requireUser(req, ctx), 'share.delete', row?.path || id, '');
     sendJson(res, 200, { ok: true });
   });
 
@@ -375,5 +381,23 @@ export function registerShareRoutes(router) {
     if (!info || !info.isFile()) throw new HttpError(404, 'NOT_FOUND', '文件不存在');
     const inline = req.query.get('inline') === '1';
     return sendFile(req, res, abs, { inline, downloadName: basename(abs) });
+  });
+
+  router.public('GET', '/s/:token/zip', async (req, res, ctx) => {
+    let row;
+    try {
+      row = loadShare(ctx.db, req.params.token);
+    } catch (error) {
+      return sendHtml(res, error.status, shareErrorPage(error.status === 410 ? '分享已过期' : '分享不存在', error.message));
+    }
+    if (!hasUnlock(req, row)) return sendHtml(res, 403, shareErrorPage('需要提取码', '请先打开分享页输入提取码。'));
+    if (row.kind !== 'folder') throw new HttpError(400, 'NOT_FOLDER', '单个文件的分享不需要打包');
+    const entries = await collectZipEntries(ctx.config.volumeDir, [row.path]);
+    try {
+      await streamZip(res, entries, `${basename(row.path) || '分享'}.zip`);
+    } catch (error) {
+      if (!res.headersSent) throw error;
+      res.destroy(error);
+    }
   });
 }

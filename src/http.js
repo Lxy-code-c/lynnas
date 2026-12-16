@@ -45,7 +45,13 @@ export function parseCookies(header = '') {
     if (index < 0) continue;
     const key = part.slice(0, index).trim();
     if (!key) continue;
-    out[key] = decodeURIComponent(part.slice(index + 1).trim());
+    const raw = part.slice(index + 1).trim();
+    try {
+      out[key] = decodeURIComponent(raw);
+    } catch {
+      // 手工改坏 cookie 不应该让整个请求 500，按原样保留
+      out[key] = raw;
+    }
   }
   return out;
 }
@@ -68,6 +74,22 @@ export async function readJson(req, limit = 1_000_000) {
   } catch {
     throw new HttpError(400, 'INVALID_JSON', 'JSON 格式错误');
   }
+}
+
+/** 解析 application/x-www-form-urlencoded，给表单下载这类不能拼长 URL 的场景用。 */
+export async function readForm(req, limit = 2_000_000) {
+  const type = req.headers['content-type'] || '';
+  if (!type.includes('application/x-www-form-urlencoded')) {
+    throw new HttpError(415, 'UNSUPPORTED_MEDIA_TYPE', '请求体必须是表单格式');
+  }
+  let size = 0;
+  const chunks = [];
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > limit) throw new HttpError(413, 'PAYLOAD_TOO_LARGE', '请求体过大');
+    chunks.push(chunk);
+  }
+  return new URLSearchParams(Buffer.concat(chunks).toString('utf8'));
 }
 
 export function sendJson(res, status, payload) {

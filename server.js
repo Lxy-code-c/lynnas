@@ -13,6 +13,8 @@ import { sweepSessions } from './src/auth.js';
 import { verifyPassword } from './src/security.js';
 import { startWebDAV } from './src/webdav.js';
 import { registerShareRoutes } from './src/shares.js';
+import { registerAuditRoutes, sweepAudit } from './src/audit.js';
+import { registerFavoriteRoutes } from './src/favorites.js';
 
 const db = openDb();
 let webdavServer = null;
@@ -70,6 +72,18 @@ function seedVolume() {
 seedVolume();
 // 启动时按保留天数清理过期回收站条目（默认 30 天，TRASH_RETENTION_DAYS=0 关闭）
 purgeExpiredTrash(config.trashDir, config.trashRetentionDays).catch(() => {});
+try {
+  sweepAudit(db);
+} catch {
+  /* 日志清理失败不影响启动 */
+}
+setInterval(() => {
+  try {
+    sweepAudit(db);
+  } catch {
+    /* 忽略 */
+  }
+}, 24 * 60 * 60 * 1000).unref();
 setInterval(() => {
   try {
     sweepSessions(db);
@@ -91,6 +105,8 @@ registerFileRoutes(router);
 registerSystemRoutes(router);
 registerSettingsRoutes(router);
 registerShareRoutes(router);
+registerAuditRoutes(router);
+registerFavoriteRoutes(router);
 
 const server = createServer((req, res) => router.handler(req, res, ctx));
 

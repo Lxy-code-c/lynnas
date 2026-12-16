@@ -1,3 +1,4 @@
+import { statfsSync } from 'node:fs';
 import { sendJson } from '../http.js';
 import { requireUser } from '../auth.js';
 import { hardwareOverview } from '../hardware.js';
@@ -6,6 +7,37 @@ import { dirUsage, recentFiles, scanPhotos } from '../files.js';
 import { cached } from '../cache.js';
 
 export function registerSystemRoutes(router) {
+  // 给反向代理/监控用的轻量健康检查，不需要登录，也不暴露文件信息
+  router.get('/api/health', async (req, res, ctx) => {
+    let dbOk = false;
+    try {
+      ctx.db.prepare('SELECT 1 AS ok').get();
+      dbOk = true;
+    } catch {
+      dbOk = false;
+    }
+    let fsInfo = null;
+    try {
+      const info = statfsSync(ctx.config.volumeDir);
+      const total = info.blocks * info.bsize;
+      const free = info.bavail * info.bsize;
+      fsInfo = { total, free, usage: total ? Math.round(((total - free) / total) * 100) : 0 };
+    } catch {
+      fsInfo = null;
+    }
+    const ok = dbOk && Boolean(fsInfo);
+    sendJson(res, ok ? 200 : 503, {
+      status: ok ? 'ok' : 'degraded',
+      version: ctx.config.version,
+      app: ctx.config.appName,
+      uptime: Math.round(process.uptime()),
+      node: process.version,
+      db: dbOk,
+      volume: fsInfo,
+      time: new Date().toISOString(),
+    });
+  });
+
   router.get('/api/system/overview', async (req, res, ctx) => {
     requireUser(req, ctx);
     const settings = ctx.settings();
@@ -26,9 +58,11 @@ export function registerSystemRoutes(router) {
         label: settings.volume_label,
         note: settings.volume_note,
         path: ctx.config.volumeDir,
-        counts: usage,
+        counts: { files: usage.files, folders: usage.folders },
         photos: photos.length,
       },
+      bytes: usage.bytes,
+      types: usage.byType,
       disks: overview.disks,
       // 数据卷所在文件系统才是能用的空间；独立磁盘单独列在下面
       totalCapacity: overview.volume.total,
@@ -54,7 +88,10 @@ export function registerSystemRoutes(router) {
   router.get('/api/system/activity', async (req, res, ctx) => {
     requireUser(req, ctx);
     const volume = ctx.config.volumeDir;
-    sendJson(res, 200, { recent: await cached(`fs:recent:${volume}`, 8_000, () => recentFiles(volume, 8)) });
+    const limit = Math.min(100, Math.max(1, Number(req.query.get('limit') || 8)));
+    sendJson(res, 200, {
+      recent: await cached(`fs:recent:${volume}:${limit}`, 8_000, () => recentFiles(volume, limit)),
+    });
   });
 
   router.get('/api/media/photos', async (req, res, ctx) => {

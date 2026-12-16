@@ -21,7 +21,10 @@ CREATE TABLE IF NOT EXISTS sessions (
   token      TEXT PRIMARY KEY,
   user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   expires_at TEXT NOT NULL,
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  ip         TEXT,
+  ua         TEXT,
+  last_seen  TEXT
 );
 
 -- 系统级设置：设备名、卷标签这类单值配置，键值对存
@@ -47,7 +50,39 @@ CREATE TABLE IF NOT EXISTS shares (
 );
 
 CREATE INDEX IF NOT EXISTS idx_shares_created ON shares(created_at);
+
+-- 收藏：每个用户各自一份，路径相对存储卷
+CREATE TABLE IF NOT EXISTS favorites (
+  user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  path       TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (user_id, path)
+);
+
+-- 审计日志：登录、上传、删除、分享等关键动作留痕
+CREATE TABLE IF NOT EXISTS audit_logs (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id    INTEGER,
+  email      TEXT,
+  action     TEXT NOT NULL,
+  target     TEXT,
+  detail     TEXT,
+  ip         TEXT,
+  ua         TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_logs(created_at);
+CREATE INDEX IF NOT EXISTS idx_audit_action ON audit_logs(action);
 `;
+
+/** 老库平滑升级：缺列就补，别让用户手工迁移。 */
+function ensureColumn(conn, table, column, definition) {
+  const columns = conn.prepare(`PRAGMA table_info(${table})`).all();
+  if (!columns.some((item) => item.name === column)) {
+    conn.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  }
+}
 
 let db = null;
 
@@ -57,6 +92,9 @@ export function openDb() {
   mkdirSync(config.volumeDir, { recursive: true });
   db = new DatabaseSync(config.dbPath);
   db.exec(SCHEMA);
+  ensureColumn(db, 'sessions', 'ip', 'TEXT');
+  ensureColumn(db, 'sessions', 'ua', 'TEXT');
+  ensureColumn(db, 'sessions', 'last_seen', 'TEXT');
   const { count } = db.prepare('SELECT COUNT(*) AS count FROM users').get();
   if (count === 0) {
     db.prepare('INSERT INTO users (email, name, role, password_hash, created_at) VALUES (?, ?, ?, ?, ?)').run(

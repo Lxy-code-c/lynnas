@@ -7,6 +7,7 @@ import { mkdtempSync, rmSync, writeFileSync, readFileSync, symlinkSync } from 'n
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createHash } from 'node:crypto';
 import net from 'node:net';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -295,6 +296,91 @@ try {
   pub = await fetch(base + share.url);
   check('取消后链接 404', pub.status === 404, String(pub.status));
   r = await call('DELETE', `/api/shares?id=${encodeURIComponent(locked.id)}`);
+
+
+  // —— 健康检查 / 收藏 / 文本预览 ——
+  r = await call('GET', '/api/health');
+  check('健康检查返回 ok', r.status === 200 && r.json.status === 'ok' && r.json.db === true, String(r.status));
+
+  r = await call('POST', '/api/favorites', JSON.stringify({ path: '/文档/使用说明.txt' }), { 'content-type': 'application/json' });
+  check('收藏文件', r.status === 200 && r.json.favorite === true, String(r.status));
+  r = await call('GET', '/api/favorites');
+  check('收藏列表包含文件', r.status === 200 && r.json.items.some((item) => item.path === '/文档/使用说明.txt' && !item.missing));
+  r = await call('DELETE', `/api/favorites?path=${encodeURIComponent('/文档/使用说明.txt')}`);
+  check('取消收藏', r.status === 200 && r.json.removed === 1, String(r.status));
+
+  r = await call('GET', `/api/files/checksum?path=${encodeURIComponent('/文档/使用说明.txt')}`);
+  const expectedHash = createHash('sha256').update(readFileSync(join(work, 'volume', '文档', '使用说明.txt'))).digest('hex');
+  check('文件的 SHA-256 正确', r.status === 200 && r.json.sha256 === expectedHash, String(r.status));
+
+  r = await call('GET', `/api/files/text?path=${encodeURIComponent('/文档/使用说明.txt')}`);
+  check('文本预览返回内容', r.status === 200 && r.json.content.includes('LynNAS 使用说明'), String(r.status));
+  r = await call('GET', `/api/files/text?path=${encodeURIComponent('/照片/测试照片.png')}`);
+  check('二进制文件拒绝文本预览', r.status === 415, String(r.status));
+
+  // —— 批量移动 / 回收站 / 打包 ——
+  r = await call('POST', '/api/files/folder', JSON.stringify({ path: '/', name: '批量甲' }), { 'content-type': 'application/json' });
+  r = await call('POST', '/api/files/folder', JSON.stringify({ path: '/', name: '批量乙' }), { 'content-type': 'application/json' });
+  r = await call('POST', '/api/files/batch', JSON.stringify({ action: 'move', target: '/文档', paths: ['/批量甲', '/批量乙'] }), { 'content-type': 'application/json' });
+  check('批量移动两个文件夹', r.status === 200 && r.json.done === 2, JSON.stringify(r.json));
+  r = await call('GET', '/api/files?path=%2F%E6%96%87%E6%A1%A3');
+  check('批量移动后位于目标目录', r.json.items.filter((item) => item.name.startsWith('批量')).length === 2);
+  r = await call('POST', '/api/files/batch', JSON.stringify({ action: 'trash', paths: ['/文档/批量甲', '/文档/批量乙'] }), { 'content-type': 'application/json' });
+  check('批量移入回收站', r.status === 200 && r.json.done === 2, JSON.stringify(r.json));
+
+  r = await call('GET', `/api/files/zip?path=${encodeURIComponent('/文档')}`);
+  const zipBuf = r.buffer;
+  check(
+    '打包下载是合法 ZIP',
+    r.status === 200 &&
+      zipBuf.length > 200 &&
+      zipBuf.subarray(0, 4).toString('hex') === '504b0304' &&
+      zipBuf.readUInt32LE(zipBuf.length - 22) === 0x06054b50,
+    `${r.status} ${zipBuf.length}B`,
+  );
+  check('ZIP 内含中文文件名', zipBuf.includes(Buffer.from('使用说明.txt')));
+
+  const zipForm = new URLSearchParams();
+  zipForm.append('path', '/文档');
+  r = await call('POST', '/api/files/zip', zipForm.toString(), { 'content-type': 'application/x-www-form-urlencoded' });
+  check(
+    '表单 POST 也能打包（长路径不撑爆 URL）',
+    r.status === 200 && r.buffer.subarray(0, 4).toString('hex') === '504b0304',
+    `${r.status} ${r.buffer.length}B`,
+  );
+
+  r = await call('POST', '/api/shares', JSON.stringify({ path: '/文档', days: 1 }), { 'content-type': 'application/json' });
+  const zipShare = r.json || {};
+  let zres = await fetch(`${base}${zipShare.url}/zip`);
+  const shareZip = Buffer.from(await zres.arrayBuffer());
+  check('分享文件夹可打包下载', zres.status === 200 && shareZip.subarray(0, 4).toString('hex') === '504b0304', String(zres.status));
+  await call('DELETE', `/api/shares?id=${encodeURIComponent(zipShare.id)}`);
+
+  // —— 全盘搜索 / 最近 / 类型统计 ——
+  r = await call('GET', `/api/files/search?q=${encodeURIComponent('使用说明')}`);
+  check('全盘搜索命中文件', r.status === 200 && r.json.items.some((item) => item.path === '/文档/使用说明.txt'), String(r.status));
+  r = await call('GET', `/api/files/search?q=${encodeURIComponent('测试照片')}&type=image`);
+  check('按类型筛选搜索', r.status === 200 && r.json.items.length >= 1 && r.json.items.every((item) => item.ext === '.png'));
+  r = await call('GET', '/api/system/activity?limit=50');
+  check('最近文件列表可用', r.status === 200 && r.json.recent.some((item) => item.path === '/文档/使用说明.txt'));
+  r = await call('GET', '/api/system/storage');
+  check(
+    '存储接口返回文件类型统计',
+    r.status === 200 && r.json.types && Number.isFinite(r.json.types.image) && r.json.bytes > 0,
+    JSON.stringify(r.json.types),
+  );
+
+  // —— 会话与审计 ——
+  r = await call('GET', '/api/sessions');
+  const currentSession = (r.json?.items || []).find((item) => item.current);
+  check('设备列表标出当前会话', r.status === 200 && Boolean(currentSession) && r.json.items.length >= 1);
+  r = await call('DELETE', `/api/sessions?id=${currentSession?.id}`);
+  check('不能踢掉当前会话', r.status === 400, String(r.status));
+
+  r = await call('GET', '/api/audit?limit=50');
+  check('审计日志记录登录', r.status === 200 && r.json.items.some((item) => item.action === 'login.ok'));
+  check('审计日志记录分享', r.json.items.some((item) => item.action === 'share.create'));
+  check('审计动作统计存在', Array.isArray(r.json.actions) && r.json.actions.length > 0);
 
   r = await call('POST', '/api/auth/logout', '{}', { 'content-type': 'application/json' });
   check('退出登录', r.status === 200);

@@ -306,6 +306,17 @@ export async function scanPhotos(root, max = 240) {
 export async function dirUsage(root) {
   let files = 0;
   let folders = 0;
+  let bytes = 0;
+  const byType = { image: 0, video: 0, audio: 0, doc: 0, archive: 0, other: 0 };
+  const bucketOf = (name) => {
+    const ext = extname(name).toLowerCase();
+    if (['.jpg', '.jpeg', '.png', '.gif', '.webp', '.svg', '.bmp', '.avif', '.heic'].includes(ext)) return 'image';
+    if (['.mp4', '.mkv', '.mov', '.avi', '.webm', '.flv', '.wmv', '.m4v'].includes(ext)) return 'video';
+    if (['.mp3', '.flac', '.wav', '.m4a', '.aac', '.ogg', '.ape'].includes(ext)) return 'audio';
+    if (['.txt', '.md', '.pdf', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx', '.csv'].includes(ext)) return 'doc';
+    if (['.zip', '.7z', '.rar', '.tar', '.gz', '.bz2', '.xz', '.iso'].includes(ext)) return 'archive';
+    return 'other';
+  };
   const walk = async (dir) => {
     let entries = [];
     try {
@@ -320,11 +331,18 @@ export async function dirUsage(root) {
         await walk(join(dir, entry.name));
       } else if (entry.isFile()) {
         files += 1;
+        try {
+          const st = await lstat(join(dir, entry.name));
+          bytes += st.size;
+          byType[bucketOf(entry.name)] += st.size;
+        } catch {
+          /* 文件可能刚被删掉 */
+        }
       }
     }
   };
   await walk(resolve(root));
-  return { files, folders };
+  return { files, folders, bytes, byType };
 }
 
 export async function recentFiles(root, max = 8) {
