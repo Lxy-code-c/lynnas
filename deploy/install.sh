@@ -75,6 +75,12 @@ chmod 750 "$DATA_DIR"
 find "$APP_DIR" -type d -exec chmod 755 {} +
 
 if [ ! -f "$ENV_FILE" ]; then
+  # 默认口令 + 对外监听会被 server.js 拒绝启动，所以这里必须落一个随机口令，
+  # 不能把 Nas@12345 写进配置（旧版就是因为这个，装完服务起不来）。
+  if [ -z "${ADMIN_PASSWORD:-}" ]; then
+    ADMIN_PASSWORD="$(head -c 48 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 14)"
+    [ "${#ADMIN_PASSWORD}" -ge 12 ] || die "生成初始密码失败，请用 ADMIN_PASSWORD=xxx 重跑"
+  fi
   log "写入配置 $ENV_FILE"
   cat > "$ENV_FILE" <<EOF
 # LynNAS 配置（改完 systemctl restart lynnas 生效）
@@ -90,14 +96,16 @@ MAX_UPLOAD_MB=1024
 SESSION_DAYS=7
 TRASH_RETENTION_DAYS=30
 ADMIN_EMAIL=admin@nas.local
-ADMIN_PASSWORD=Nas@12345
+ADMIN_PASSWORD=$ADMIN_PASSWORD
 ADMIN_NAME=林晓
 DEVICE_NAME=LynNAS 家庭存储
 EOF
   chmod 640 "$ENV_FILE"
   chown root:"$APP_USER" "$ENV_FILE"
+  ADMIN_PASSWORD_SHOWN="$ADMIN_PASSWORD"
 else
   log "保留已有配置 $ENV_FILE"
+  ADMIN_PASSWORD_SHOWN=""
 fi
 
 log "写 systemd 服务"
@@ -133,6 +141,11 @@ systemctl is-active --quiet lynnas || { journalctl -u lynnas -n 30 --no-pager; d
 
 IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
 [ -n "$IP" ] || IP="<本机IP>"
-log "完成。本机访问 http://$IP:$PORT ，账号 admin@nas.local / Nas@12345（登录后立刻改密码）"
+if [ -n "$ADMIN_PASSWORD_SHOWN" ]; then
+  log "完成。本机访问 http://$IP:$PORT"
+  log "初始账号 admin@nas.local  初始密码 $ADMIN_PASSWORD_SHOWN （只显示这一次，登录后请立即改密码）"
+else
+  log "完成。本机访问 http://$IP:$PORT ，账号密码见 $ENV_FILE 里的 ADMIN_PASSWORD"
+fi
 log "数据目录 $DATA_DIR（备份它即可：nas.db + volume + trash）"
 log "常用命令：systemctl status lynnas | journalctl -u lynnas -f | systemctl restart lynnas"

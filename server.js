@@ -20,10 +20,28 @@ const db = openDb();
 let webdavServer = null;
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '0:0:0:0:0:0:0:1']);
-if (!LOOPBACK_HOSTS.has(config.host) && !config.allowDefaultAdminRemote) {
+
+/** 监听地址是不是只给本机用。空值按"绑全部网卡"处理，宁可判成对外。 */
+function bindsLocalOnly(host) {
+  const value = String(host || '').trim().replace(/^\[|\]$/g, '').toLowerCase();
+  return LOOPBACK_HOSTS.has(value);
+}
+
+// 网页端口和 WebDAV 端口各自独立监听，任何一个是非回环地址都算"对外开放"。
+// 之前只看 config.host，导致 HOST=127.0.0.1 + WEBDAV_HOST=0.0.0.0 时
+// WebDAV 用默认口令对局域网开放读写（.env.example 与 deploy/install.sh 正是这么写的）。
+const webdavExposed = Boolean(config.webdavPort) && !bindsLocalOnly(config.webdavHost);
+if ((!bindsLocalOnly(config.host) || webdavExposed) && !config.allowDefaultAdminRemote) {
   const row = db.prepare('SELECT password_hash FROM users WHERE email = ?').get(config.adminEmail);
   if (row && verifyPassword(config.adminPassword, row.password_hash)) {
-    throw new Error('仍在使用默认管理员密码，拒绝监听非回环地址。请先设置 ADMIN_PASSWORD 或登录改密；确认风险后可用 ALLOW_DEFAULT_ADMIN_REMOTE=true 强制启动。');
+    const where = [!bindsLocalOnly(config.host) ? `HOST=${config.host}` : '', webdavExposed ? `WEBDAV_HOST=${config.webdavHost}:${config.webdavPort}` : '']
+      .filter(Boolean)
+      .join(' 与 ');
+    throw new Error(
+      `仍在用默认管理员密码，而 ${where} 会让服务对非回环地址开放，拒绝启动。` +
+        '请先设置 ADMIN_PASSWORD（或在网页里改密）后重启；' +
+        '只想本机用就把对应地址改成 127.0.0.1；确认风险后可用 ALLOW_DEFAULT_ADMIN_REMOTE=true 强制启动。'
+    );
   }
 }
 

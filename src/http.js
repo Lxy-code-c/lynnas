@@ -179,9 +179,15 @@ export function createRouter({ publicDir, appName }) {
       if (route.method !== method) continue;
       const found = route.regex.exec(pathname);
       const params = {};
-      route.keys.forEach((key, i) => {
-        params[key] = decodeURIComponent(found[i + 1]);
-      });
+      try {
+        route.keys.forEach((key, i) => {
+          params[key] = decodeURIComponent(found[i + 1]);
+        });
+      } catch {
+        // /s/%E0%A4%A 这种半截百分号编码：路径参数解不开就按 400 拒绝，
+        // 别让 decodeURIComponent 抛出去变成 500。
+        return 'badparam';
+      }
       return { route, params };
     }
     return pathMatched ? 'method' : null;
@@ -274,6 +280,10 @@ export function createRouter({ publicDir, appName }) {
         res.writeHead(405, { ...SECURITY_HEADERS, 'Content-Type': 'text/plain; charset=utf-8' });
         return res.end('Method Not Allowed');
       }
+      if (hit === 'badparam') {
+        res.writeHead(400, { ...SECURITY_HEADERS, 'Content-Type': 'text/plain; charset=utf-8' });
+        return res.end('Bad Request');
+      }
       if (hit) {
         req.params = hit.params;
         try {
@@ -303,9 +313,13 @@ export function createRouter({ publicDir, appName }) {
         const match = route.regex.exec(url.pathname);
         if (!match) continue;
         req.params = {};
-        route.keys.forEach((key, i) => {
-          req.params[key] = decodeURIComponent(match[i + 1]);
-        });
+        try {
+          route.keys.forEach((key, i) => {
+            req.params[key] = decodeURIComponent(match[i + 1]);
+          });
+        } catch {
+          throw new HttpError(400, 'BAD_PATH', '路径参数编码不合法');
+        }
         await route.handler(req, res, { ...ctx, appName });
         return;
       }
